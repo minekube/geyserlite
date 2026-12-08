@@ -1,5 +1,5 @@
 diff --git a/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java b/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
-index 60d2902..ed7288a 100644
+index c0cc22761..f761629e3 100644
 --- a/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
 +++ b/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
 @@ -76,7 +76,6 @@ public class SkinProvider {
@@ -10,7 +10,7 @@ index 60d2902..ed7288a 100644
      static final Cape EMPTY_CAPE = new Cape("", "no-cape", ByteArrays.EMPTY_ARRAY, true);
  
      private static final Cache<String, Cape> CACHED_JAVA_CAPES = CacheBuilder.newBuilder()
-@@ -121,7 +120,6 @@ public class SkinProvider {
+@@ -122,7 +121,6 @@ public class SkinProvider {
          final int pink = 0xFFF800F8;
          final int black = 0xFF000000;
          ByteArrayOutputStream outputStream = new ByteArrayOutputStream(64 * 64 * 4);
@@ -18,7 +18,7 @@ index 60d2902..ed7288a 100644
          for (int y = 0; y < 64; y++) {
              for (int x = 0; x < 64; x++) {
                  int rgba;
-@@ -135,8 +133,6 @@ public class SkinProvider {
+@@ -136,8 +134,6 @@ public class SkinProvider {
                  outputStream.write((rgba >> 8) & 0xFF); // Green
                  outputStream.write(rgba & 0xFF); // Blue
                  outputStream.write((rgba >> 24) & 0xFF); // Alpha
@@ -27,7 +27,7 @@ index 60d2902..ed7288a 100644
              }
          }
          EMPTY_SKIN = new Skin("geysermc:empty", outputStream.toByteArray(), true);
-@@ -457,6 +453,12 @@ public class SkinProvider {
+@@ -459,6 +455,12 @@ public class SkinProvider {
          // If no image we download it
          if (image == null) {
              image = downloadImage(imageUrl);
@@ -40,7 +40,7 @@ index 60d2902..ed7288a 100644
              GeyserImpl.getInstance().getLogger().debug("Downloaded " + imageUrl);
  
              // Write to cache if we are allowed
-@@ -694,7 +696,7 @@ public class SkinProvider {
+@@ -696,7 +698,7 @@ public class SkinProvider {
  
      private static BufferedImage downloadImage(String imageUrl) throws IOException {
          if (!TextureUrlChecker.isAllowedTextureDomain(imageUrl)) {

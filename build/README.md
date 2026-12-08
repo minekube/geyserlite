@@ -176,41 +176,49 @@ WebRTC UDP 19133 without port rewriting. Advertise the app's dedicated IPv4
 address with `bedrock.signaling.advertise-addresses`; Fly's egress/STUN address
 is not the public service address.
 
-## Geyser 26.60 stable pin
+## Geyser 26.70 pin
 
-`build/geyser.version` pins upstream commit `d515a97e3d` ("Remove legacy 26.30
-code, clean up CodecProcessor"), the tip of the 26.60 support series before two
-behaviour-changing commits landed on upstream master. `GameProtocol` registers
-`Bedrock_v2225` as Bedrock `26.60`, and the 26.60 block/item palettes, mappings
-and `ICanHasMoreStates` remapper chain are upstream source rather than a
-patch. The temporary preview pair (`0009`, `0010`) and the
-`LegacyBlockRemapperTest` that guarded `0010` are gone: upstream removed the
-`ICanHasMoreStates.Old` palette (26.30) in the same series, so the identity
-remapper is now used for 26.60 and the startup defect `0010` patched cannot
-recur.
+`build/geyser.version` pins upstream commit `e2dc75b5b7` ("API 2.12.2: 26.70
+Support, new API for custom blocks"), the upstream master tip that registers
+`Bedrock_v2259` as Bedrock `26.70`, so the supported Bedrock ceiling is now
+protocol 2259. The previous pin (`d515a97e3d`) was the tip of the 26.60 series;
+the 26.70 series also takes in three upstream commits it deliberately excluded,
+and each one has a consumer consequence:
 
-Deliberately **not** taken yet, all upstream-after-this-pin:
+- `5a617feac8` restructures Bedrock packet and login handling
+  (`UpstreamPacketHandler`, `LoggingPacketHandler`, `LoginEncryptionUtils`,
+  `SkinProvider`, `GeyserSession`, `WorldManager`). Patches `0002`, `0003`,
+  `0004`, `0005`, `0006`, `0007` and `0009` are retargeted onto that structure
+  in this change; their intent is unchanged.
+- `014d8bb529` and `64bb3993b4` make NetherNet the default transport and
+  **remove the RakNet-only transport**. `Transport` is now
+  `NETHERNET|BOTH`; `transport: raknet` is migrated to `nethernet` wherever it
+  is set (config file at any version, overrides, CLI) with an operator
+  warning. RakNet players are served only with `transport: both`, which needs
+  signaling (TCP), the WebRTC UDP port and advertised signaling addresses
+  alongside the RakNet UDP port. Consumers that do not set `transport`
+  explicitly therefore become NetherNet-only. moxy's prod `configOverrides`
+  already pin `transport: both`, `webrtc-port: 19133` and
+  `signaling.advertise-addresses`, and `connect-proxy`'s `bedrock` process
+  group exposes UDP 19132 (RakNet), TCP 19132 (signaling, TLS) and UDP 19133
+  (WebRTC), so the Connect edge keeps serving RakNet on this pin.
+- `64bb3993b4` also removes `advanced.bedrock.use-haproxy-protocol` (inbound
+  Bedrock proxies are listed in `advanced.bedrock.haproxy-protocol-whitelisted-ips`
+  instead). `advanced.java.use-haproxy-protocol` — what a consumer sets to
+  speak PROXY protocol to its Java backend, and what moxy sets for the
+  127.0.0.1 Gate hop — still exists with unchanged behaviour.
 
-- `014d8bb529` flips the `bedrock.transport` default from `raknet` to
-  `nethernet`. Our consumers (moxy's managed `geyserlite` engine) supply
-  Bedrock config overrides without a `transport` key, so the Geyser default is
-  what decides the listener. Taking the flip silently removes the RakNet UDP
-  listener every current client and every RakNet status probe uses. NetherNet
-  ingress needs an explicit edge decision (moxy `transport: both`, WebRTC UDP
-  port exposure, client-version floor) and is tracked separately.
-- `5a617feac8` restructures Bedrock packet/login handling
-  (`UpstreamPacketHandler`, `LoginEncryptionUtils`, `SkinProvider`,
-  `GeyserSession`), which is exactly what patches `0002`, `0004`, `0005`,
-  `0006` and `0007` modify; retargeting them belongs in its own reviewable
-  change, not bundled into a version pin.
-- `3869346cb6` and later only move the mappings gitlink to master, adjust API
-  deprecation metadata, and bump the upstream version/README.
+The 26.70 block palette is upstream source: `BlockRegistryPopulator` registers
+`26_40`, `26_50`, `26_60` and `26_70` against distinct codecs, and the
+`ICanHasMoreStates` remapper chain is unchanged. Upstream still drops Bedrock
+26.30 (`Bedrock_v1001`), so the supported Bedrock range becomes 26.40 – 26.70;
+`build/validate-geyser-source.py` validates the four palette registrations and
+rejects a codec registered for two palettes.
 
-Accepted consequences of following the stable series: upstream drops Bedrock
-26.30 (`Bedrock_v1001`) support in it, so the supported Bedrock range becomes
-26.40 – 26.60; the 26.30 palette files were removed upstream and
-`build/validate-geyser-source.py` now validates three palette registrations
-(26_40, 26_50, 26_60) with no duplicate codec.
+A merged pin is not a deployed edge. The ceiling only moves once a geyserlite
+release carries this pin into the consumer image and that image is rolled out,
+and the closing evidence is the edge's own RakNet MOTD advertising protocol
+2259 plus a real 26.70 client join.
 
 ## Local build (for development)
 
