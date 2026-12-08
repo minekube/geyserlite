@@ -1,8 +1,8 @@
 diff --git a/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java b/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java
-index 0cc4d4b29..50caee40d 100644
+index 15966f462..7303481dc 100644
 --- a/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java
 +++ b/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java
-@@ -285,6 +285,7 @@ public final class NetherNetServer implements EventRegistrar {
+@@ -356,6 +356,7 @@ public final class NetherNetServer implements EventRegistrar {
              }
  
              BedrockListener listener = geyser.config().bedrock();
@@ -10,7 +10,7 @@ index 0cc4d4b29..50caee40d 100644
              // The channel binds HTTP signaling over TCP to the signaling port, and by default pins ICE to its UDP side.
              // When the WebRTC port is another port, ICE goes there instead.
              boolean separateIcePort = webrtcPort != signalingPort;
-@@ -302,11 +303,11 @@ public final class NetherNetServer implements EventRegistrar {
+@@ -376,11 +377,11 @@ public final class NetherNetServer implements EventRegistrar {
                  b.option(NetherChannelOption.NETHER_SERVER_ICE_ADDRESS, new InetSocketAddress(listener.address(), webrtcPort));
              }
  
@@ -24,7 +24,7 @@ index 0cc4d4b29..50caee40d 100644
                  + (separateIcePort ? ", with NetherNet on UDP port " + webrtcPort : ""));
          } catch (Throwable e) {
              // Throwable: the WebRTC natives are not available on every platform
-@@ -315,6 +316,19 @@ public final class NetherNetServer implements EventRegistrar {
+@@ -389,6 +390,19 @@ public final class NetherNetServer implements EventRegistrar {
          }
      }
  

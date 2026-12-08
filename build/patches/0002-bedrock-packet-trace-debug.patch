@@ -1,5 +1,5 @@
 diff --git a/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java b/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java
-index 1eee15301..6f70c8e7e 100644
+index a0dc081fd..8c277bd08 100644
 --- a/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java
 +++ b/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java
 @@ -32,8 +32,10 @@ import lombok.Getter;
@@ -12,22 +12,25 @@ index 1eee15301..6f70c8e7e 100644
 +import org.geysermc.geyser.network.bedrock.BedrockPacketTraceHandler;
  import org.geysermc.geyser.network.bedrock.GeyserBedrockPeer;
  import org.geysermc.geyser.network.bedrock.InvalidPacketHandler;
- import org.geysermc.geyser.network.bedrock.UpstreamPacketHandler;
-@@ -62,6 +64,9 @@ public abstract class GeyserServerInitializer extends BedrockServerInitializer {
+ import org.geysermc.geyser.network.bedrock.LoginPacketHandler;
+@@ -61,7 +63,11 @@ public abstract class GeyserServerInitializer extends BedrockServerInitializer {
+             GeyserSession session = new GeyserSession(this.geyser, bedrockServerSession, this.eventLoopGroup.next());
  
              if (!bedrockServerSession.isSubClient()) {
-                 Channel channel = bedrockServerSession.getPeer().getChannel();
+-                InvalidPacketHandler handler = bedrockServerSession.getPeer().getChannel().pipeline().get(InvalidPacketHandler.class);
++                Channel channel = bedrockServerSession.getPeer().getChannel();
 +                if (BedrockPacketTraceHandler.enabled()) {
 +                    channel.pipeline().addAfter(BedrockPacketCodec.NAME, BedrockPacketTraceHandler.NAME, new BedrockPacketTraceHandler(this.geyser, session));
 +                }
-                 // Added after BedrockPeer, not BedrockPacketCodec to ensure exceptions thrown while dispatching
-                 // to the packet handler also get here if no other handler exists
-                 // FIXME not ideal for e.g. UpstreamPacketHandler having a couple of its own packet handlers
++                InvalidPacketHandler handler = channel.pipeline().get(InvalidPacketHandler.class);
+                 if (handler != null) {
+                     handler.setSession(session);
+                 }
 diff --git a/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java b/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java
-index 22426158a..14ac82b99 100644
+index 9a106cfdd..41e8eead6 100644
 --- a/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java
 +++ b/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java
-@@ -46,6 +46,7 @@ import org.cloudburstmc.netty.handler.codec.raknet.server.RakServerOfflineHandle
+@@ -48,6 +48,7 @@ import org.cloudburstmc.netty.handler.codec.raknet.server.RakServerOfflineHandle
  import org.geysermc.geyser.GeyserImpl;
  import org.geysermc.geyser.api.event.connection.ConnectionRequestEvent;
  import org.geysermc.geyser.configuration.GeyserConfig;
@@ -35,7 +38,7 @@ index 22426158a..14ac82b99 100644
  import org.geysermc.geyser.network.bedrock.raknet.Bootstraps;
  import org.geysermc.geyser.network.bedrock.raknet.RakConnectionRequestHandler;
  import org.geysermc.geyser.network.bedrock.raknet.RakPingHandler;
-@@ -126,6 +127,9 @@ public final class RaknetServer {
+@@ -140,6 +141,9 @@ public final class RaknetServer {
  
              Channel channel = f.channel();
              // Add our handlers
@@ -45,11 +48,11 @@ index 22426158a..14ac82b99 100644
              channel.pipeline()
                  .addBefore(RakServerOfflineHandler.NAME, RakConnectionRequestHandler.NAME, new RakConnectionRequestHandler(this))
                  .addAfter(RakServerOfflineHandler.NAME, RakPingHandler.NAME, new RakPingHandler(this.pingResponder));
-diff --git a/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java b/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java
-index f6bc95470..405130589 100644
---- a/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java
-+++ b/core/src/main/java/org/geysermc/geyser/network/bedrock/UpstreamPacketHandler.java
-@@ -151,6 +151,10 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
+diff --git a/core/src/main/java/org/geysermc/geyser/network/bedrock/LoggingPacketHandler.java b/core/src/main/java/org/geysermc/geyser/network/bedrock/LoggingPacketHandler.java
+index 1138d801d..5233c3d64 100644
+--- a/core/src/main/java/org/geysermc/geyser/network/bedrock/LoggingPacketHandler.java
++++ b/core/src/main/java/org/geysermc/geyser/network/bedrock/LoggingPacketHandler.java
+@@ -54,6 +54,10 @@ public class LoggingPacketHandler implements BedrockPacketHandler {
  
      @Override
      public void onDisconnect(CharSequence reason) {

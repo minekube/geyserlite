@@ -1,5 +1,5 @@
 diff --git a/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java b/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java
-index 6f70c8e7e..732b7a474 100644
+index 8c277bd08..ed1e8b762 100644
 --- a/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java
 +++ b/core/src/main/java/org/geysermc/geyser/network/GeyserServerInitializer.java
 @@ -27,8 +27,6 @@ package org.geysermc.geyser.network;
@@ -74,10 +74,10 @@ index 6f70c8e7e..732b7a474 100644
              if (!bedrockServerSession.isSubClient()) {
                  Channel channel = bedrockServerSession.getPeer().getChannel();
 diff --git a/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java b/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java
-index 37df46002..18fc8578a 100644
+index 41e8eead6..802b5abab 100644
 --- a/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java
 +++ b/core/src/main/java/org/geysermc/geyser/network/RaknetServer.java
-@@ -81,7 +81,7 @@ public final class RaknetServer {
+@@ -85,7 +85,7 @@ public final class RaknetServer {
      // Split childGroup may improve IO
      private EventLoopGroup childGroup;
      private final ServerBootstrap bootstrap;
@@ -86,7 +86,7 @@ index 37df46002..18fc8578a 100644
  
      private int listenCount;
  
-@@ -146,12 +146,11 @@ public final class RaknetServer {
+@@ -156,12 +156,11 @@ public final class RaknetServer {
              this.childGroup = null;
              Future<?> futureGroup = this.group.shutdownGracefully(SHUTDOWN_QUIET_PERIOD_MS, SHUTDOWN_TIMEOUT_MS, TimeUnit.MILLISECONDS);
              this.group = null;
@@ -101,7 +101,7 @@ index 37df46002..18fc8578a 100644
          } catch (InterruptedException e) {
              GeyserImpl.getInstance().getLogger().severe("Exception in shutdown process", e);
          }
-@@ -197,7 +196,7 @@ public final class RaknetServer {
+@@ -207,7 +206,7 @@ public final class RaknetServer {
          this.geyser.getLogger().debug("Disabling RakNet rate limiting " + rakRateLimitingDisabled);
  
          RakServerInitializer serverInitializer = new RakServerInitializer(this.geyser, rakSendCookie);
@@ -111,10 +111,10 @@ index 37df46002..18fc8578a 100644
          return new ServerBootstrap()
              .channelFactory(RakChannelFactory.server(TRANSPORT.datagramChannelClass()))
 diff --git a/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java b/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java
-index c1b24001f..fb1fd41b2 100644
+index 7303481dc..ca095f5aa 100644
 --- a/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java
 +++ b/core/src/main/java/org/geysermc/geyser/network/bedrock/nethernet/NetherNetServer.java
-@@ -774,7 +774,7 @@ public final class NetherNetServer implements EventRegistrar {
+@@ -851,7 +851,7 @@ public final class NetherNetServer implements EventRegistrar {
          if (inbuiltChannel != null) inbuiltChannel.close();
          if (signaling != null) signaling.close();
          if (inbuiltEventLoopGroup != null) inbuiltEventLoopGroup.shutdownGracefully();
@@ -124,10 +124,10 @@ index c1b24001f..fb1fd41b2 100644
  
      private void closeNetworkResources() {
 diff --git a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
-index 4ee8b7efa..d41bc058c 100644
+index ef8838110..e82755498 100644
 --- a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
 +++ b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
-@@ -261,6 +261,7 @@ import java.util.concurrent.CompletableFuture;
+@@ -263,6 +263,7 @@ import java.util.concurrent.CompletableFuture;
  import java.util.concurrent.CompletionException;
  import java.util.concurrent.ConcurrentLinkedQueue;
  import java.util.concurrent.CopyOnWriteArrayList;
@@ -135,7 +135,7 @@ index 4ee8b7efa..d41bc058c 100644
  import java.util.concurrent.ScheduledFuture;
  import java.util.concurrent.TimeUnit;
  import java.util.concurrent.atomic.AtomicInteger;
-@@ -818,6 +819,14 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+@@ -784,6 +785,14 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
       */
      private ScheduledFuture<?> tickThread = null;
  
@@ -148,9 +148,9 @@ index 4ee8b7efa..d41bc058c 100644
 +    private static final AtomicLong TERMINATED_TICK_SCHEDULES = new AtomicLong();
 +
      /**
-      * The number of ticks that have elapsed since the start of this session
+      * Inventory clicks left to send to the Java server this tick.
       */
-@@ -1232,6 +1241,31 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+@@ -1224,6 +1233,31 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
          }).getNow(false);
      }
  
@@ -182,7 +182,7 @@ index 4ee8b7efa..d41bc058c 100644
      /**
       * After getting whatever credentials needed, we attempt to join the Java server.
       */
-@@ -1251,7 +1285,11 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+@@ -1243,7 +1277,11 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
          this.remoteServer = this.geyser.platformType() == PlatformType.STANDALONE ? loginEvent.remoteServer() : remoteServer;
  
          // Start ticking
@@ -195,7 +195,7 @@ index 4ee8b7efa..d41bc058c 100644
  
          ClientSession downstream;
          if (geyser.getBootstrap().getSocketAddress() != null) {
-@@ -1398,7 +1436,10 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+@@ -1393,7 +1431,10 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
          tickRate = MathUtils.clamp(tickRate, 1.0f, 10000.0f);
          millisecondsPerTick = 1000.0f / tickRate;
          nanosecondsPerTick = MathUtils.ceil(1000000000.0f / tickRate);

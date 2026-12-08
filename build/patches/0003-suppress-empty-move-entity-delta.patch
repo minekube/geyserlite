@@ -1,16 +1,21 @@
 diff --git a/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java b/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java
-index 26c25405e..fdbb08be6 100644
+index 1ba52c635..9397561a4 100644
 --- a/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java
 +++ b/core/src/main/java/org/geysermc/geyser/entity/type/Entity.java
-@@ -299,2 +299,3 @@ public class Entity implements GeyserEntity {
+@@ -353,6 +353,7 @@ public class Entity implements GeyserEntity {
+         }
+ 
          setPosition(position.add(relX, relY, relZ));
 +        boolean dirtyOnGround = this.onGround != isOnGround;
          setOnGround(isOnGround);
-@@ -342,9 +343,12 @@ public class Entity implements GeyserEntity {
-                 moveEntityPacket.setHeadYaw(headYaw);
+ 
+         boolean dirtyPitch = false, dirtyYaw = false, dirtyHeadYaw = false;
+@@ -399,11 +400,14 @@ public class Entity implements GeyserEntity {
                  moveEntityPacket.getFlags().add(MoveEntityDeltaPacket.Flag.HAS_HEAD_YAW);
              }
+             // Since 26.40 the ground state is its own field instead of that flag
 +            boolean hasMovementOrRotation = !moveEntityPacket.getFlags().isEmpty();
+             moveEntityPacket.setOnGround(isOnGround);
              if (isOnGround) {
                  moveEntityPacket.getFlags().add(MoveEntityDeltaPacket.Flag.ON_GROUND);
              }
@@ -20,3 +25,4 @@ index 26c25405e..fdbb08be6 100644
 +            }
          }
      }
+ 
