@@ -255,7 +255,13 @@ run and a wrong diagnosis:
   runner and address the runner's own addresses, which the Windows Filtering
   Platform classifies as loopback (`FWP_CONDITION_FLAG_IS_LOOPBACK`), so the
   profile's inbound block rules never see the flow — and a rule scoped to this
-  step would mask exactly the failure class the join exists to catch.
+  step would mask exactly the failure class the join exists to catch. That is
+  also the empirical answer on a hosted runner: the gating join completes in
+  ~0.3 s with the image's default inbound rules (first green gate: run
+  `49129675512` on `51d9f60`). If a future runner image does start filtering
+  it, the step prints the runner's IPv4 addresses next to the GEYSER logs before
+  failing, and the fix is a step-scoped allow rule for the executable on UDP
+  19133 — not dropping the join.
 - **`InternalError: Defining hidden classes at runtime is not supported` from
   `io.netty.util.ResourceLeakDetector.<clinit>` is log4j StatusLogger noise, not
   a startup failure.** `main`'s first statement is netty's leak-detector
