@@ -5,12 +5,31 @@
 #   /out/libgeyserlite.so     — shared library (loaded by go/ and rust/ libraries)
 #   /out/libgeyserlite.h      — auto-generated C header for the @CEntryPoint exports
 #
-# See build/flags.sh for the full flag set with annotations.
+# See build/flags.sh for the full flag set with annotations, and
+# build/README.md ("Two native-image builds, one preparation stage") for why the
+# stage graph is shaped this way.
 
 ARG GRAALVM_IMAGE=ghcr.io/graalvm/native-image-community:25-ol9
 
-# ── Build stage ──────────────────────────────────────────────────────────────
-FROM ${GRAALVM_IMAGE} AS builder
+# Native-image analysis workers for the standalone executable.
+#
+# Both runners this workflow uses (ubuntu-latest, ubuntu-24.04-arm) are
+# 4 vCPU / 16 GiB. This stage used to pass `--parallelism="$(nproc)"` — four
+# workers — alongside `-J-Xmx14g` (79.7% of the runner, from build/flags.sh).
+# On a cold-cache `push: main` (run 49161709682, Geyser 26.70) that pairing
+# exhausted the 13.36 GB heap 351 s into analysis, while a healthy cold build of
+# the *same* tree peaked at 4.66 GB (run 49146941271): nothing bounded the
+# demand spike. The shared-library build already runs two workers on arm64 for
+# the same reason (build/overlay/geyserlite-native/build.gradle.kts), and fewer
+# workers is the documented way to cap native-image peak memory. Keep <= 2.
+ARG NI_PARALLELISM=2
+
+# ── Preparation stage ────────────────────────────────────────────────────────
+# Everything both artifacts need: the GraalVM toolchain, the Geyser clone at the
+# pinned ref with our overlay/patches, the standalone shadow JAR, and the
+# completed native-image metadata. It runs no native-image build of its own —
+# the `image` and `shared` targets each compile their own artifact from here.
+FROM ${GRAALVM_IMAGE} AS prep
 
 # The GraalVM 25-ol9 image baked-in glibc-static 2.34-83 from @System,
 # which depsolves against glibc-devel 2.34-83 only — but ol9_appstream
@@ -37,7 +56,7 @@ RUN bash build/apply-overlay.sh
 
 WORKDIR /work/build/.work/Geyser
 
-# Build the standalone shadow JAR (input to native-image).
+# Build the standalone shadow JAR (input to both native-image builds).
 RUN ./gradlew :standalone:shadowJar --no-daemon
 
 # Geyser's annotation processor writes resource files listing classes that
@@ -51,6 +70,10 @@ RUN python3 /work/build/augment-annotation-reflect-config.py \
 RUN cp -R /work/build/.work/Geyser/agent-config /tmp/agent-config
 RUN python3 /work/build/mark-reflect-unsafe.py --config-dir /tmp/agent-config
 
+# ── Standalone executable ────────────────────────────────────────────────────
+FROM prep AS builder
+ARG NI_PARALLELISM
+
 # Stage the JAR + agent-config into a flat build dir so native-image flags resolve cleanly.
 WORKDIR /build
 RUN cp /work/build/.work/Geyser/bootstrap/standalone/build/libs/Geyser-Standalone.jar ./ \
@@ -60,14 +83,20 @@ RUN cp /work/build/.work/Geyser/bootstrap/standalone/build/libs/Geyser-Standalon
 RUN bash -c 'source /work/build/flags.sh \
     && native-image "${NI_FLAGS_COMMON[@]}" \
         -jar Geyser-Standalone.jar \
-        --parallelism="$(nproc)" \
+        --parallelism=${NI_PARALLELISM} \
         -o geyserlite \
     && strip geyserlite'
 
-# Build the shared library from the same Geyser-Standalone.jar.
+# ── Shared library ───────────────────────────────────────────────────────────
+# Built from `prep`, NOT from `builder`. While this stage was based on `builder`,
+# building the `shared` target re-ran the executable's native-image build first,
+# so one cold arm64 job compiled native-image twice and the 30-minute job
+# timeout cancelled it mid-work (run 49161709682: cancelled 18 min into the
+# second build). Each target now compiles exactly one artifact.
+#
 # The @CEntryPoint methods in build/overlay/geyserlite-native/.../GeyserBridge.java
 # are picked up because the overlay registered that subproject in settings.gradle.kts.
-FROM builder AS shared-builder
+FROM prep AS shared-builder
 WORKDIR /work/build/.work/Geyser
 RUN ./gradlew :geyserlite-native:nativeCompile --no-daemon \
     || (echo "geyserlite-native subproject build failed — see build/overlay/" && exit 1)

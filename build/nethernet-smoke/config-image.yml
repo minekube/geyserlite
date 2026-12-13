@@ -1,0 +1,39 @@
+# Isolated CI fixture only. Never use this offline identity policy in production.
+#
+# Third variant, for the manifest `smoke` job: it starts the *published*
+# multi-arch image with `-p 19132:19132/udp`, so it needs a wildcard bind and
+# nothing else. Its siblings:
+#
+#   - config.yml         Linux per-arch image smoke: binds the Fly edge alias
+#                        `fly-global-services` (added via --add-host) and pins
+#                        the 127.0.0.2 signaling advertise address.
+#   - config-windows.yml Windows executable smoke: wildcard bind, no
+#                        advertise-addresses (the runner has no 127.0.0.2).
+#
+# Why the manifest smoke needs a fixture at all: Geyser 26.70 made
+# `transport: nethernet` the default and RakNet opt-in, so an image started with
+# its auto-generated default config binds no RakNet listener at all. The
+# documented operator shape for a RakNet-serving deployment is
+# `transport: both`; probing the default config instead failed on both
+# architectures (run 49162295731, head 1e12aac3) — which is what made the
+# v0.7.8 release refuse to publish its assets.
+#
+# Everything except bedrock.address must stay in step with config.yml and
+# config-windows.yml: transport: both, the 19132 RakNet port, the 19133
+# webrtc-port, an offline Java target and disabled Xbox validation.
+bedrock:
+  address: 0.0.0.0
+  port: 19132
+  transport: both
+  webrtc-port: 19133
+  signaling:
+    mode: builtin
+    stun-discovery: false
+java:
+  address: 127.0.0.1
+  port: 25565
+  auth-type: offline
+advanced:
+  bedrock:
+    validate-bedrock-login: false
+config-version: 5

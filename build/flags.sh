@@ -34,6 +34,18 @@ case "$(uname -s)" in
         ;;
 esac
 
+# Builder JVM heap for native-image. This is a *ceiling* the JVM commits
+# lazily, not a target: a healthy cold build of Geyser 26.70 peaks around
+# 4.7 GB. Keep it under ~90% of the CI runner's RAM (GitHub's hosted runners
+# are 16 GiB) so the process still has room for its own non-heap allocations,
+# code cache and the gcc children during linking.
+#
+# The lever for a run that exceeds the ceiling is --parallelism, not this value:
+# peak analysis memory grows with the number of workers. build/Dockerfile bounds
+# the executable build (ARG NI_PARALLELISM=2) and
+# build/overlay/geyserlite-native/build.gradle.kts bounds the shared library the
+# same way — four workers (`$(nproc)` on a 4 vCPU runner) exhausted this heap on
+# both architectures (run 49161709682 and its rerun).
 NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-14g}"
 
 # Flags used by the executable and mirrored where compatible by the .so build.
