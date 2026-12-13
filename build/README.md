@@ -30,6 +30,37 @@ The `Dockerfile` runs `native-image` twice on the same Geyser source tree:
 The executable sources `flags.sh`. The shared-library Gradle build mirrors
 the compatible flags and owns shared-only settings such as `--shared`.
 
+## Two native-image builds, one preparation stage
+
+The two artifacts share a `prep` stage (GraalVM image + toolchain, the Geyser
+clone at the pinned ref with our overlay and patches, the standalone shadow JAR,
+and the completed reflection metadata). `image` and `shared` then each compile
+exactly one artifact from it.
+
+That shape is load-bearing for CI, not cosmetic. While `shared` was based on the
+`builder` stage that produces the ELF, a cold `push: main` job on arm64 compiled
+native-image **twice** — once for the ELF it then threw away, once for the `.so`
+— and the job's 30-minute cap cancelled the second build 18 minutes in
+(run 49161709682), skipping `publish-manifest`, `smoke` and all four runtime
+integration gates. Each target now compiles one artifact, and the shared step
+additionally reuses the image build's GHA layer cache scope, so a warm run only
+re-runs the `.so` build.
+
+Budget to keep a cold run inside the 45-minute job timeout:
+
+| Runner | Stage | Time |
+|---|---|---|
+| ubuntu-latest / ubuntu-24.04-arm (4 vCPU, 16 GiB) | Geyser clone + overlay + shadow JAR | ~3 min |
+| same | one native-image artifact | 6–12 min |
+
+Keep `--parallelism` at 2 for both artifacts. Peak analysis memory grows with
+the worker count, and four workers — what `$(nproc)` produces on a 4 vCPU
+runner — exhausted the 14 GB builder heap on both architectures
+(`java.lang.OutOfMemoryError: Java heap space` 351 s into the amd64 build of run
+49161709682 and 228 s into the arm64 rerun), even though a healthy cold build
+peaks at only ~4.7 GB. `-J-Xmx` is a lazily committed ceiling; the worker count
+is the demand. `go/native_image_budget_test.go` pins both.
+
 ## Soft-fork pattern
 
 We don't fork `GeyserMC/Geyser`. We clone the upstream repo at the pinned

@@ -31,7 +31,15 @@ env:
 jobs:
   build:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # Cold-cache `push: main` runs are the expensive case: GHA layer caches are
+    # branch-scoped, so each main push compiles the shadow JAR plus two
+    # native-image artifacts (~11 min image build + ~12 min shared library on
+    # arm64, measured on run 49161709682). The old 30-minute cap cancelled that
+    # arm64 run 18 minutes into the shared-library build, skipping every
+    # downstream gate. The stage split (build/Dockerfile) removed the duplicate
+    # native-image build; this bound only guards a pathological run and matches
+    # build-windows.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -128,7 +136,14 @@ jobs:
           build-args: |
             GRAALVM_IMAGE=${{ steps.pins.outputs.graalvm }}
           outputs: type=local,dest=out
-          cache-from: type=gha,scope=shared-${{ matrix.arch }}
+          # The `shared` target is based on the shared `prep` stage, whose
+          # layers the image build above already produced for this same
+          # Dockerfile and platform. Reusing that GHA scope keeps a warm run
+          # from re-cloning Geyser and re-running Gradle; on a cold main push
+          # there is simply no cache and only the .so build runs.
+          cache-from: |
+            type=gha,scope=shared-${{ matrix.arch }}
+            type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=shared-${{ matrix.arch }}
 
       - name: Stage release artifacts
@@ -581,7 +596,18 @@ jobs:
         run: |
           REF=$(tr -d '[:space:]' < build/geyser.version)
           SHORT="${REF:0:12}"
+          # Geyser 26.70 defaults to `transport: nethernet`, so an image started
+          # with its auto-generated default config binds no RakNet listener and
+          # the MOTD probe below can never pass — that is why both cells went red
+          # on 1e12aac3 (run 49162295731) and the v0.7.8 release refused to
+          # publish. Feed the published image the same `transport: both` fixture
+          # the per-arch image smoke uses, in its port-published (wildcard bind)
+          # variant.
+          smoke="$RUNNER_TEMP/geyser-manifest-smoke"
+          mkdir -p "$smoke"
+          cp build/nethernet-smoke/config-image.yml "$smoke/config.yml"
           docker run -d --name geyser -p 19132:19132/udp \
+            -v "$smoke:/smoke" -w /smoke \
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${SHORT}
       - name: Probe Bedrock listener (synthetic RakNet client)
         run: |
