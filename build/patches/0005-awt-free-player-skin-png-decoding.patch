@@ -1,8 +1,8 @@
 diff --git a/core/build.gradle.kts b/core/build.gradle.kts
-index db1eabad7..2347eaad1 100644
+index 31176046d..023b67398 100644
 --- a/core/build.gradle.kts
 +++ b/core/build.gradle.kts
-@@ -39,6 +39,9 @@ dependencies {
+@@ -36,6 +36,9 @@ dependencies {
      // Network libraries
      implementation(libs.websocket)
  
@@ -11,7 +11,7 @@ index db1eabad7..2347eaad1 100644
 +
      api(libs.bundles.protocol) {
          exclude("com.fasterxml.jackson.core", "jackson-annotations")
-     }
+         // Declared below
 diff --git a/core/src/main/java/org/geysermc/geyser/skin/ProvidedSkins.java b/core/src/main/java/org/geysermc/geyser/skin/ProvidedSkins.java
 index ba74fbb42..1f3779cdd 100644
 --- a/core/src/main/java/org/geysermc/geyser/skin/ProvidedSkins.java
@@ -46,10 +46,10 @@ index ba74fbb42..1f3779cdd 100644
                              e.printStackTrace();
                          }
 diff --git a/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java b/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
-index ff75612e1..2a99184de 100644
+index d57c223f4..c0cc22761 100644
 --- a/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
 +++ b/core/src/main/java/org/geysermc/geyser/skin/SkinProvider.java
-@@ -51,12 +51,15 @@ import org.geysermc.geyser.util.WebUtils;
+@@ -52,12 +52,15 @@ import org.geysermc.mcprotocollib.auth.util.TextureUrlChecker;
  import javax.imageio.ImageIO;
  import java.awt.*;
  import java.awt.image.BufferedImage;
@@ -65,7 +65,7 @@ index ff75612e1..2a99184de 100644
  import java.util.Base64;
  import java.util.Map;
  import java.util.Objects;
-@@ -503,12 +506,76 @@ public class SkinProvider {
+@@ -511,12 +514,76 @@ public class SkinProvider {
      }
  
      private static byte[] requestImageData(String imageUrl, boolean isCape) throws Exception {

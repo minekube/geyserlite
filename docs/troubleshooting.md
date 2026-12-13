@@ -40,11 +40,25 @@ Downloading Minecraft JAR to extract required files, please wait...   <- last li
 ```
 
 Either way, the async task does not block the listener from binding. Check the
-UDP port rather than inferring readiness from the log tail:
+listening port rather than inferring readiness from the log tail:
 
 ```sh
 go run go.minekube.com/geyserlite/cmd/bedrock-probe@latest <ip>:19132
 ```
+
+Which startup line to expect depends on `bedrock.transport` in the config:
+`both` logs the RakNet listener (`Started Geyser on <address>:<port>`) **and**
+`Built-in signaling started on …`; with `nethernet` alone only the signaling
+line appears, and Bedrock clients then reach the server over NetherNet (WebRTC
+UDP port). GeyserLite renders `bedrock.transport: both` by default — Geyser
+26.70 made `nethernet` its own default and removed the RakNet-only transport,
+which would silently drop every client that has not moved to NetherNet — and
+derives `bedrock.webrtc-port` (`port + 1`) so RakNet and NetherNet each get a
+UDP port. The RakNet probe above only answers while RakNet is served, so it is
+also the check that the rendered transport did not collapse to NetherNet-only:
+a proxy that logs only `Built-in signaling started on …` will never answer it.
+Override `bedrock.transport` (and set `bedrock.webrtc-port` yourself) only when
+you really want NetherNet-only.
 
 ### Player skins show the empty checkerboard texture
 

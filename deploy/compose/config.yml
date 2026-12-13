@@ -6,6 +6,12 @@
 bedrock:
   address: 0.0.0.0
   port: 19132
+  # Serve RakNet next to NetherNet: Geyser 26.70 removed the RakNet-only
+  # transport and made "nethernet" the default, which would drop every Bedrock
+  # client that has not moved to NetherNet. RakNet keeps bedrock.port; NetherNet
+  # needs a second UDP port (webrtc-port), here port + 1.
+  transport: both
+  webrtc-port: 19133
   motd1: 'geyserlite'
   motd2: 'cross-play example'
   server-name: geyserlite

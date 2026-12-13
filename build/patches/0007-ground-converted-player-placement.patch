@@ -63,10 +63,10 @@ index 4a849c3fe..842142efd 100644
       * Checks whether or not this world manager requires a separate chunk cache/has access to more block data than the chunk cache.
       * <p>
 diff --git a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
-index 003fd31bb..503ed3b27 100644
+index 6f9dd73eb..ef8838110 100644
 --- a/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
 +++ b/core/src/main/java/org/geysermc/geyser/session/GeyserSession.java
-@@ -265,6 +265,7 @@ import java.util.concurrent.RejectedExecutionException;
+@@ -266,6 +266,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  import java.util.concurrent.ScheduledFuture;
  import java.util.concurrent.TimeUnit;
  import java.util.concurrent.atomic.AtomicInteger;
@@ -74,7 +74,7 @@ index 003fd31bb..503ed3b27 100644
  
  @Getter
  public class GeyserSession implements GeyserConnection, GeyserCommandSource, JavaRegistryProvider.Provider {
-@@ -451,6 +452,41 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
+@@ -454,6 +455,41 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
  
      @Setter
      private boolean spawned;
@@ -432,7 +432,7 @@ index f755abb0f..b913f6067 100644
          entity.setLastTickEndVelocity(Vector3f.ZERO);
  
 diff --git a/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/player/JavaPlayerPositionTranslator.java b/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/player/JavaPlayerPositionTranslator.java
-index 8046eab0c..6c9c64c36 100644
+index 01039a3df..7e8d200cb 100644
 --- a/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/player/JavaPlayerPositionTranslator.java
 +++ b/core/src/main/java/org/geysermc/geyser/translator/protocol/java/entity/player/JavaPlayerPositionTranslator.java
 @@ -39,6 +39,7 @@ import org.geysermc.geyser.translator.protocol.PacketTranslator;
@@ -465,7 +465,7 @@ index 8046eab0c..6c9c64c36 100644
          float newPitch = MathUtils.clamp(packet.getXRot() + (packet.getRelatives().contains(PositionElement.X_ROT) ? entity.getPitch() : 0), -90, 90);
          float newYaw = packet.getYRot() + (packet.getRelatives().contains(PositionElement.Y_ROT) ? entity.getYaw() : 0);
  
-@@ -97,6 +113,8 @@ public class JavaPlayerPositionTranslator extends PacketTranslator<ClientboundPl
+@@ -102,6 +118,8 @@ public class JavaPlayerPositionTranslator extends PacketTranslator<ClientboundPl
              // Log out and back in - and you're looking elsewhere :)
              entity.updateOwnRotation(entity.getYaw(), entity.getPitch(), entity.getHeadYaw());
              session.setSpawned(true);

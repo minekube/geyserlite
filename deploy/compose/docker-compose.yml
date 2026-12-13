@@ -26,7 +26,13 @@ services:
       paper:
         condition: service_started
     ports:
+      # RakNet (Bedrock) on UDP, and NetherNet's built-in signalling on the
+      # same port over TCP. Geyser 26.70 removed RakNet-only transport, so
+      # clients reach this stack one of two ways depending on their edition.
       - "19132:19132/udp"
+      - "19132:19132/tcp"
+      # NetherNet's WebRTC media port (bedrock.webrtc-port).
+      - "19133:19133/udp"
     volumes:
       - ./config.yml:/config.yml:ro
       - floodgate-key:/data:ro

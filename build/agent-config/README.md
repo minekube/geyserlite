@@ -69,3 +69,26 @@ the pinned `Geyser-Standalone.jar`. That script merges the generated class lists
 from the JAR into `reflect-config.json` for both native-image targets, so normal
 upstream Geyser bumps do not require manually editing this captured agent config
 just because a translator class was added or renamed.
+
+## JNI surface that moves with a dependency bump
+
+`jni-config.json` is a capture of the JNI entry points the NetherNet stack
+resolves by name, so it goes stale exactly when a pinned dependency changes a
+native callback's shape — not only when Geyser's own reflection surface moves.
+The 26.70 pin moves `libdatachannel-java` from
+`0.24.6.0-20261023.142230-9` to `0.24.6.0-20261201.112142-16`, whose
+`tel.schich.libdatachannel.SctpStats.create` factory gained the seven SCTP
+statistics fields (7 parameters -> 14: `int, int, long x12`). The stale entry
+let the native image build, then the shipped binary died at startup with
+`java.lang.NoSuchMethodError:
+tel.schich.libdatachannel.SctpStats.create(IIJJJJJJJJJJJJ)Ltel/schich/libdatachannel/SctpStats;`
+and `NetherNet will not start`, which the image smoke test catches as a missing
+`Built-in signaling started` line.
+
+Regenerating the capture needs a live Bedrock client (CI cannot do it), so the
+entry is corrected in place from the two pieces of evidence that identify the
+method unambiguously: the runtime `NoSuchMethodError` descriptor, and the
+declaration in the pinned dependency's source. Every other `libdatachannel`
+entry in the file still matches its declared signature; when the next bump
+moves another factory, expect the same shape of failure and correct only the
+entry the runtime names.

@@ -342,6 +342,15 @@ jobs:
           Copy-Item build/.native-windows/geyserlite.exe "$smoke/geyserlite.exe"
           Copy-Item build/.work/Geyser/core/src/main/resources/permissions.yml "$smoke/permissions.yml"
 
+          # Start from a CI fixture, not the auto-generated default config.
+          # Geyser 26.70 made `transport: nethernet` the default and removed
+          # RakNet-only, so a default-config .exe binds no RakNet listener and
+          # never logs "Started Geyser on ..." — asserting that line against a
+          # default config is a stale predicate, not a startup test. The fixture
+          # pins `transport: both`; its header explains why its bedrock address is
+          # 0.0.0.0 instead of the Linux lane's fly-global-services alias.
+          Copy-Item build/nethernet-smoke/config-windows.yml "$smoke/config.yml"
+
           $stdout = Join-Path $smoke "stdout.log"
           $stderr = Join-Path $smoke "stderr.log"
           $proc = Start-Process `
@@ -353,19 +362,74 @@ jobs:
             -PassThru
 
           try {
+            $started = $false
             for ($i = 0; $i -lt 90; $i++) {
               $logs = ""
               if (Test-Path $stdout) { $logs += Get-Content $stdout -Raw }
               if (Test-Path $stderr) { $logs += Get-Content $stderr -Raw }
-              if ($logs -match "Started Geyser on UDP port") {
-                exit 0
+              # "Started Geyser on ..." is only logged after the RakNet listener
+              # binds; "Built-in signaling started on ..." only after the
+              # NetherNet signaling server is up. Both, or the exe is not serving.
+              if ($logs -match "Started Geyser on" -and $logs -match "Built-in signaling started on") {
+                $started = $true
+                break
               }
               if ($proc.HasExited) {
                 throw "geyserlite exited with code $($proc.ExitCode)`n$logs"
               }
               Start-Sleep -Seconds 1
             }
-            throw "timed out waiting for Geyser startup"
+            if (!$started) {
+              throw "timed out waiting for the RakNet listener and built-in signaling to start"
+            }
+
+            # A listening socket is not a working Bedrock endpoint. Complete a
+            # synthetic RakNet offline handshake and parse the MOTD, the same
+            # probe the Linux image smoke runs.
+            go -C go run ./cmd/bedrock-probe -wait 30s -addr 127.0.0.1:19132
+            if ($LASTEXITCODE -ne 0) {
+              throw "RakNet MOTD probe failed against the Windows executable"
+            }
+
+            # ...and a real NetherNet (WebRTC) join. This is the only lane that
+            # loads the Windows-native libdatachannel .dll, and a broken JNI
+            # registration there is invisible to startup logs: 26.70's
+            # SctpStats.create signature was only ever caught by a live
+            # transport. Gating on it is the point of this step.
+            #
+            # The fixture binds 0.0.0.0 and advertises nothing, so libjuice binds
+            # ICE to the wildcard and the signaling answer carries every
+            # candidate it gathered on this host (upstream's recommended
+            # operator shape). go-nethernet/pion gathers no loopback candidate of
+            # its own, so a loopback bedrock.address leaves no usable pair at
+            # all — that is the 30s "start ICE: context deadline exceeded" this
+            # job hit on f792111, not an artifact defect.
+            #
+            # No inbound firewall rule is added for UDP 19133. Both ICE agents
+            # run on this runner and address this runner's own addresses, which
+            # the Windows Filtering Platform classifies as loopback
+            # (FWP_CONDITION_FLAG_IS_LOOPBACK), so the profile's inbound block
+            # rules never see the flow. A New-NetFirewallRule here would hide
+            # exactly the failure class the step exists to catch.
+            Push-Location build/nethernet-smoke
+            try {
+              $env:GEYSERLITE_NETHERNET_SMOKE_ADDRESS = "http://127.0.0.1:19132"
+              $join = go test -v -count=1 -timeout 120s ./... 2>&1 | Out-String
+              Write-Host $join
+              if ($LASTEXITCODE -ne 0) {
+                Write-Host "runner IPv4 addresses (what the wildcard ICE bind can advertise):"
+                Get-NetIPAddress -AddressFamily IPv4 |
+                  Select-Object IPAddress, InterfaceAlias, PrefixLength |
+                  Format-Table -AutoSize | Out-String | Write-Host
+                throw "NetherNet (WebRTC) join failed against the Windows executable"
+              }
+              if ($join -notmatch "native WebRTC round trip: protocol=\d+ NetworkSettings received") {
+                throw "NetherNet join exited 0 without completing the NetworkSettings round trip"
+              }
+            } finally {
+              Remove-Item Env:GEYSERLITE_NETHERNET_SMOKE_ADDRESS -ErrorAction SilentlyContinue
+              Pop-Location
+            }
           } finally {
             if (!$proc.HasExited) {
               Stop-Process -Id $proc.Id -Force

@@ -85,7 +85,62 @@ pub(crate) fn build_config(opts: &Options) -> Result<Mapping> {
     if !opts.config_overrides.is_empty() {
         merge_into(&mut cfg, &opts.config_overrides);
     }
+    apply_bedrock_transport_defaults(&mut cfg);
     Ok(cfg)
+}
+
+/// Keeps RakNet served by default.
+///
+/// Geyser 26.70 made "transport: nethernet" the default and removed the
+/// RakNet-only transport, so a config that leaves "transport" unset silently
+/// drops the RakNet listener: every Bedrock client that has not moved to
+/// NetherNet, and the synthetic RakNet probe CI uses as its join gate, then
+/// time out against a listener that was never bound. GeyserLite served RakNet
+/// unconditionally before that bump, and Gate and the Fly deployment both pin
+/// "transport: both" explicitly, so the library default has to match.
+///
+/// With "both", Geyser runs RakNet on `bedrock.port` and NetherNet's WebRTC
+/// media on a second UDP port, and refuses to start NetherNet when the two
+/// collide (`webrtc-port` 0 means "reuse the Bedrock port"). Derive the second
+/// port from the Bedrock port when the config leaves it at 0. An explicit
+/// transport or webrtc-port always wins.
+fn apply_bedrock_transport_defaults(cfg: &mut Mapping) {
+    let Some(Value::Mapping(bedrock)) = cfg.get_mut("bedrock") else {
+        return;
+    };
+    let transport = match bedrock.get("transport") {
+        Some(Value::String(s)) => s.trim().to_ascii_lowercase(),
+        Some(Value::Null) | None => String::new(),
+        Some(other) => other
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase(),
+    };
+    let transport = if transport.is_empty() {
+        bedrock.insert("transport".into(), "both".into());
+        "both".to_string()
+    } else {
+        transport
+    };
+    if transport != "both" {
+        // "nethernet" alone shares the Bedrock UDP port on purpose.
+        return;
+    }
+    if bedrock
+        .get("webrtc-port")
+        .and_then(Value::as_i64)
+        .is_some_and(|port| port != 0)
+    {
+        return;
+    }
+    let Some(port) = bedrock.get("port").and_then(Value::as_i64) else {
+        return;
+    };
+    if !(1..=65534).contains(&port) {
+        return;
+    }
+    bedrock.insert("webrtc-port".into(), (port + 1).into());
 }
 
 /// Recursively merge `src` into `dst`. When both sides have a nested
@@ -106,6 +161,11 @@ const BASELINE_CONFIG_YAML: &str = r#"
 bedrock:
   address: 0.0.0.0
   port: 19132
+  # "both" keeps RakNet served next to NetherNet. Geyser 26.70 made
+  # "nethernet" the default and removed RakNet-only, which would silently
+  # drop every Bedrock client that has not moved to NetherNet. build_config
+  # derives "webrtc-port" (RakNet and NetherNet need separate UDP ports).
+  transport: both
   motd1: geyserlite
   motd2: cross-play
   server-name: geyserlite
@@ -266,6 +326,60 @@ mod tests {
         let cfg = build_config(&o).unwrap();
         let bedrock = cfg.get("bedrock").unwrap().as_mapping().unwrap();
         assert_eq!(bedrock.get("port").unwrap().as_i64(), Some(19999));
+    }
+
+    #[test]
+    fn defaults_to_both_bedrock_transports() {
+        // Geyser 26.70 made "transport: nethernet" the default and removed
+        // RakNet-only, so an unset transport silently drops the RakNet
+        // listener. Pre-26.70 geyserlite always served RakNet; keep it.
+        let cfg = build_config(&opts("0.0.0.0:19132", "127.0.0.1:25565")).unwrap();
+        let bedrock = cfg.get("bedrock").unwrap().as_mapping().unwrap();
+        assert_eq!(bedrock.get("transport").unwrap().as_str(), Some("both"));
+        // With "both", RakNet and NetherNet each need their own UDP port.
+        assert_eq!(bedrock.get("webrtc-port").unwrap().as_i64(), Some(19133));
+    }
+
+    #[test]
+    fn webrtc_port_follows_overridden_listen_port() {
+        let cfg = build_config(&opts("127.0.0.1:19136", "127.0.0.1:25565")).unwrap();
+        let bedrock = cfg.get("bedrock").unwrap().as_mapping().unwrap();
+        assert_eq!(bedrock.get("webrtc-port").unwrap().as_i64(), Some(19137));
+    }
+
+    #[test]
+    fn explicit_transport_and_webrtc_port_win() {
+        let mut o = opts(":19132", "127.0.0.1:25565");
+        let mut bedrock_overrides = Mapping::new();
+        bedrock_overrides.insert("transport".into(), "nethernet".into());
+        bedrock_overrides.insert("webrtc-port".into(), 25566.into());
+        o.config_overrides
+            .insert("bedrock".into(), bedrock_overrides.into());
+
+        let cfg = build_config(&o).unwrap();
+        let bedrock = cfg.get("bedrock").unwrap().as_mapping().unwrap();
+        assert_eq!(
+            bedrock.get("transport").unwrap().as_str(),
+            Some("nethernet")
+        );
+        assert_eq!(bedrock.get("webrtc-port").unwrap().as_i64(), Some(25566));
+    }
+
+    #[test]
+    fn nethernet_only_does_not_invent_webrtc_port() {
+        // NetherNet-only shares the Bedrock UDP port by design (webrtc-port 0),
+        // so an explicit nethernet override must not be rewritten to port+1.
+        let mut o = opts(":19132", "127.0.0.1:25565");
+        let mut bedrock_overrides = Mapping::new();
+        bedrock_overrides.insert("transport".into(), "nethernet".into());
+        o.config_overrides
+            .insert("bedrock".into(), bedrock_overrides.into());
+
+        let cfg = build_config(&o).unwrap();
+        let bedrock = cfg.get("bedrock").unwrap().as_mapping().unwrap();
+        if let Some(port) = bedrock.get("webrtc-port") {
+            assert_eq!(port.as_i64(), Some(0));
+        }
     }
 
     #[test]
