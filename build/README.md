@@ -232,11 +232,19 @@ run and a wrong diagnosis:
   `.exe` starts normally, logs `Built-in signaling started on ...`, and never
   prints the RakNet line. The 26.70 job was red on the predicate, not on startup:
   the process stayed alive and completed its startup banner (`Done (5.355s)!`).
-  Both lanes now run `nethernet-smoke/config.yml` (`transport: both`) and the
-  Windows lane additionally negotiates the Go NetherNet round trip against the
-  shipped `.exe`. When changing the transport default upstream again, update the
-  fixture — not the assertion — and keep `Started Geyser on` (RakNet bound) plus
-  `Built-in signaling started on` (NetherNet up) as the two successes.
+  The Windows lane now runs `nethernet-smoke/config-windows.yml` (`transport:
+  both`), requires `Started Geyser on` (RakNet bound) *and* `Built-in
+  signaling started on` (NetherNet up), and then completes a synthetic RakNet
+  handshake with `go/cmd/bedrock-probe` against the shipped `.exe`. When the
+  transport default changes upstream again, update the fixture — not the
+  assertions — and keep those two lines plus the MOTD probe as the successes.
+  The WebRTC/NetherNet join (`build/nethernet-smoke` Go test) stays on the Linux
+  lane: its ICE binds the configured `bedrock.address`, so a loopback bind makes
+  every candidate pair unusable on Windows (`start ICE: context deadline
+  exceeded`, and Geyser itself warns that a loopback address "only accepts
+  connections from this machine"). The Windows fixture therefore binds 0.0.0.0
+  and does not advertise a loopback candidate; its header lists the differences
+  from the Linux fixture, which must stay limited to exactly those two keys.
 - **`InternalError: Defining hidden classes at runtime is not supported` from
   `io.netty.util.ResourceLeakDetector.<clinit>` is log4j StatusLogger noise, not
   a startup failure.** `main`'s first statement is netty's leak-detector

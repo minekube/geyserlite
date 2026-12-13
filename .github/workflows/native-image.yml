@@ -342,21 +342,14 @@ jobs:
           Copy-Item build/.native-windows/geyserlite.exe "$smoke/geyserlite.exe"
           Copy-Item build/.work/Geyser/core/src/main/resources/permissions.yml "$smoke/permissions.yml"
 
-          # Start from the same isolated fixture as the Linux image smoke, moved
-          # off the Linux CI alias (fly-global-services / 127.0.0.2) onto
-          # loopback. Geyser 26.70 made `transport: nethernet` the default and
-          # removed RakNet-only, so a default-config .exe starts fine but never
-          # binds RakNet and never logs "Started Geyser on ..." — asserting that
-          # line against a default config is a stale predicate, not a startup
-          # test. The fixture pins `transport: both`, so this smoke has to see
-          # BOTH the RakNet listener and built-in signaling.
-          $fixture = Get-Content build/nethernet-smoke/config.yml -Raw
-          $fixture = $fixture.Replace("address: fly-global-services", "address: 127.0.0.1")
-          $fixture = $fixture.Replace("[127.0.0.2]", "[127.0.0.1]")
-          if ($fixture -match "fly-global-services|127\.0\.0\.2") {
-            throw "windows smoke fixture rewrite missed an anchor; update it with build/nethernet-smoke/config.yml"
-          }
-          Set-Content -Path "$smoke/config.yml" -Value $fixture -NoNewline
+          # Start from a CI fixture, not the auto-generated default config.
+          # Geyser 26.70 made `transport: nethernet` the default and removed
+          # RakNet-only, so a default-config .exe binds no RakNet listener and
+          # never logs "Started Geyser on ..." — asserting that line against a
+          # default config is a stale predicate, not a startup test. The fixture
+          # pins `transport: both`; its header explains why its bedrock address is
+          # 0.0.0.0 instead of the Linux lane's fly-global-services alias.
+          Copy-Item build/nethernet-smoke/config-windows.yml "$smoke/config.yml"
 
           $stdout = Join-Path $smoke "stdout.log"
           $stderr = Join-Path $smoke "stderr.log"
@@ -390,20 +383,13 @@ jobs:
               throw "timed out waiting for the RakNet listener and built-in signaling to start"
             }
 
-            # A listening socket is not a working Bedrock endpoint. Negotiate a
-            # real HTTP discovery + signed SDP/ICE/DTLS/SCTP NetworkSettings
-            # round trip against the shipped .exe, exactly like the Linux lane.
-            Push-Location build/nethernet-smoke
-            try {
-              go version
-              $env:GEYSERLITE_NETHERNET_SMOKE_ADDRESS = "http://127.0.0.1:19132"
-              go test -v -count=1 -timeout 90s ./...
-              if ($LASTEXITCODE -ne 0) {
-                throw "nethernet smoke test failed against the Windows executable"
-              }
-            } finally {
-              Remove-Item Env:GEYSERLITE_NETHERNET_SMOKE_ADDRESS -ErrorAction SilentlyContinue
-              Pop-Location
+            # A listening socket is not a working Bedrock endpoint. Complete a
+            # synthetic RakNet offline handshake and parse the MOTD, the same
+            # probe the Linux image smoke runs. (The WebRTC/NetherNet join stays
+            # on the Linux lane: it needs a routable bind, see the fixture header.)
+            go -C go run ./cmd/bedrock-probe -wait 30s -addr 127.0.0.1:19132
+            if ($LASTEXITCODE -ne 0) {
+              throw "RakNet MOTD probe failed against the Windows executable"
             }
           } finally {
             if (!$proc.HasExited) {

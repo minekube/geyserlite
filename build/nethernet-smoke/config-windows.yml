@@ -1,0 +1,37 @@
+# Isolated CI fixture only. Never use this offline identity policy in production.
+#
+# Windows twin of config.yml for the build-windows smoke. The two files differ
+# on purpose, and only where the Windows runner needs it:
+#
+#   - bedrock.address is 0.0.0.0, not `fly-global-services`. The Windows runner
+#     has no 127.0.0.2 alias, and NetherNet's ICE binds the configured address:
+#     Geyser warns on a loopback bind that "every player will time out,
+#     including ones on this machine", and a loopback ICE bind on Windows
+#     gathers no usable candidate pair at all (the go-nethernet join test dies
+#     with "start ICE: context deadline exceeded"). 0.0.0.0 is what upstream
+#     tells operators to use, and it is what a self-hoster's config looks like.
+#   - signaling.advertise-addresses is omitted. That override exists on the
+#     Linux lane to publish the 127.0.0.2 alias; advertising a loopback
+#     candidate on Windows is the same dead end as above.
+#
+# Everything else (transport: both, webrtc-port 19133, offline Java target,
+# disabled Xbox validation) must stay in step with config.yml. The Windows smoke
+# gates on the RakNet listener + built-in signaling lines and on a real RakNet
+# MOTD round trip; the WebRTC/NetherNet join stays on the Linux lane, which is
+# where a routable bind is available.
+bedrock:
+  address: 0.0.0.0
+  port: 19132
+  transport: both
+  webrtc-port: 19133
+  signaling:
+    mode: builtin
+    stun-discovery: false
+java:
+  address: 127.0.0.1
+  port: 25565
+  auth-type: offline
+advanced:
+  bedrock:
+    validate-bedrock-login: false
+config-version: 5
