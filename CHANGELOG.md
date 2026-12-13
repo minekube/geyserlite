@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.8](https://github.com/minekube/geyserlite/compare/v0.7.7...v0.7.8) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** pin Geyser 26.70 (proto 2259) and retarget the overlay patch set ([#263](https://github.com/minekube/geyserlite/issues/263)) ([08ff68a](https://github.com/minekube/geyserlite/commit/08ff68a50d1512bde73935f54b652f187b449a21))
+
 ## [0.7.7](https://github.com/minekube/geyserlite/compare/v0.7.6...v0.7.7) (2026-11-26)
 
 
