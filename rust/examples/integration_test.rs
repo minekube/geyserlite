@@ -50,13 +50,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timeout = Duration::from_secs(timeout_secs);
     let listen_addr: SocketAddr = listen.parse()?;
 
-    let opts = Options {
+    let mut opts = Options {
         listen: listen.clone(),
         upstream,
         auth_type: AuthType::Offline,
         mode,
         ..Default::default()
     };
+    opts.config_overrides = nethernet_bind_overrides(&listen_addr);
 
     let server = Server::new(opts)?;
     let run = tokio::spawn(async move { server.start().await });
@@ -87,6 +88,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     eprintln!("integration-test: timed out waiting for {listen} to bind after {timeout_secs}s");
     process::exit(1);
+}
+
+/// Keeps the proxy's NetherNet side usable when CI points the harness at a
+/// loopback address.
+///
+/// Geyser warns that a loopback `bedrock.address` makes NetherNet unusable:
+/// ICE binds the same address, and its STUN/WebRTC sends cannot leave the
+/// loopback interface (`Send failed, errno=22 / errno=97`). The probe still
+/// dials the loopback address the harness was given; only the proxy's bind
+/// widens to the wildcard, which is what production does.
+///
+/// Mirrors `nethernetBindOverrides` in `go/cmd/integration-test/main.go`.
+fn nethernet_bind_overrides(listen: &SocketAddr) -> serde_yaml_ng::Mapping {
+    let mut overrides = serde_yaml_ng::Mapping::new();
+    if listen.ip().is_loopback() {
+        let mut bedrock = serde_yaml_ng::Mapping::new();
+        bedrock.insert("address".into(), "0.0.0.0".into());
+        overrides.insert("bedrock".into(), bedrock.into());
+    }
+    overrides
 }
 
 fn is_udp_bound(addr: &SocketAddr) -> bool {

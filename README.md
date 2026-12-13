@@ -67,10 +67,15 @@ chmod +x geyserlite
 ### Docker
 
 ```sh
-docker run --rm -p 19132:19132/udp \
+docker run --rm -p 19132:19132/udp -p 19132:19132/tcp -p 19133:19133/udp \
   -v "$PWD/config.yml:/config.yml" \
   ghcr.io/minekube/geyserlite:latest
 ```
+
+The rendered config serves both Bedrock transports (`bedrock.transport: both`):
+RakNet on UDP 19132, NetherNet's built-in signalling on TCP 19132 and its
+WebRTC media on UDP 19133 (`bedrock.webrtc-port`, derived as `port + 1`). Publish
+all three, or NetherNet clients (Bedrock 26.x) cannot reach the proxy.
 
 ### Go
 

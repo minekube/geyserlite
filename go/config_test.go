@@ -247,6 +247,84 @@ func TestMergeMap_LeafOverwritesMap(t *testing.T) {
 	}
 }
 
+func TestBuildConfigMap_DefaultsToBothBedrockTransports(t *testing.T) {
+	t.Parallel()
+	// Geyser 26.70 made "transport: nethernet" the default and removed
+	// RakNet-only. An unset transport therefore silently drops the RakNet
+	// listener, which breaks every Bedrock client that still speaks RakNet
+	// (and the synthetic RakNet probe CI uses). Pre-26.70 geyserlite always
+	// served RakNet, so the rendered config must keep it explicitly.
+	cfg, err := buildConfigMap(Options{Listen: "0.0.0.0:19132", Upstream: "127.0.0.1:25565"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bedrock := cfg["bedrock"].(map[string]any)
+	if got := bedrock["transport"]; got != "both" {
+		t.Errorf("bedrock.transport = %v, want both (RakNet must stay served)", got)
+	}
+	// With "both", RakNet and NetherNet each need their own UDP port;
+	// Geyser refuses to start NetherNet when webrtc-port equals bedrock.port.
+	if got := bedrock["webrtc-port"]; got != 19133 {
+		t.Errorf("bedrock.webrtc-port = %v, want 19133 (port+1)", got)
+	}
+}
+
+func TestBuildConfigMap_WebRTCPortFollowsOverriddenPort(t *testing.T) {
+	t.Parallel()
+	cfg, err := buildConfigMap(Options{Listen: "127.0.0.1:19136", Upstream: "127.0.0.1:25565"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bedrock := cfg["bedrock"].(map[string]any)
+	if got := bedrock["webrtc-port"]; got != 19137 {
+		t.Errorf("bedrock.webrtc-port = %v, want 19137 (listen port+1)", got)
+	}
+}
+
+func TestBuildConfigMap_ExplicitTransportAndWebRTCPortWins(t *testing.T) {
+	t.Parallel()
+	cfg, err := buildConfigMap(Options{
+		Listen:   ":19132",
+		Upstream: "127.0.0.1:25565",
+		ConfigOverrides: map[string]any{
+			"bedrock": map[string]any{
+				"transport":   "nethernet",
+				"webrtc-port": 25566,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bedrock := cfg["bedrock"].(map[string]any)
+	if got := bedrock["transport"]; got != "nethernet" {
+		t.Errorf("bedrock.transport = %v, want the explicit nethernet", got)
+	}
+	if got := bedrock["webrtc-port"]; got != 25566 {
+		t.Errorf("bedrock.webrtc-port = %v, want the explicit 25566", got)
+	}
+}
+
+func TestBuildConfigMap_NetherNetOnlyDoesNotInventWebRTCPort(t *testing.T) {
+	t.Parallel()
+	// NetherNet-only shares the Bedrock UDP port by design (webrtc-port 0),
+	// so an explicit nethernet override must not be rewritten to port+1.
+	cfg, err := buildConfigMap(Options{
+		Listen:   ":19132",
+		Upstream: "127.0.0.1:25565",
+		ConfigOverrides: map[string]any{
+			"bedrock": map[string]any{"transport": "nethernet"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bedrock := cfg["bedrock"].(map[string]any)
+	if got, ok := bedrock["webrtc-port"]; ok && got != 0 {
+		t.Errorf("bedrock.webrtc-port = %v, want unset/0 for nethernet-only", got)
+	}
+}
+
 func TestSplitHostPort(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

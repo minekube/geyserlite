@@ -51,11 +51,12 @@ func main() {
 	}
 
 	srv, err := geyserlite.New(geyserlite.Options{
-		Listen:   *listen,
-		Upstream: *upstream,
-		AuthType: geyserlite.Offline,
-		Mode:     runMode,
-		Logger:   slog.New(slog.NewTextHandler(os.Stderr, nil)),
+		Listen:          *listen,
+		Upstream:        *upstream,
+		AuthType:        geyserlite.Offline,
+		Mode:            runMode,
+		Logger:          slog.New(slog.NewTextHandler(os.Stderr, nil)),
+		ConfigOverrides: nethernetBindOverrides(*listen),
 	})
 	if err != nil {
 		fail("New: %v", err)
@@ -112,6 +113,27 @@ func isUDPBound(addr *net.UDPAddr) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "address already in use") ||
 		strings.Contains(msg, "addrinuse")
+}
+
+// nethernetBindOverrides keeps the proxy's NetherNet side usable when CI
+// points the harness at a loopback address.
+//
+// Geyser warns that a loopback "bedrock.address" makes NetherNet unusable:
+// ICE binds the same address, and its STUN/WebRTC sends cannot leave the
+// loopback interface (EINVAL/EAFNOSUPPORT on the datagram send, which is the
+// "Send failed, errno=22 / errno=97" noise). The probe still dials the
+// loopback address the harness was given; only the proxy's bind widens to
+// the wildcard, which is what production does (0.0.0.0 or Fly's UDP alias).
+func nethernetBindOverrides(listen string) map[string]any {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil || host == "" {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return nil
+	}
+	return map[string]any{"bedrock": map[string]any{"address": "0.0.0.0"}}
 }
 
 func fail(format string, args ...any) {
