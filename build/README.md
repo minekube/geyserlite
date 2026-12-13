@@ -220,6 +220,37 @@ release carries this pin into the consumer image and that image is rolled out,
 and the closing evidence is the edge's own RakNet MOTD advertising protocol
 2259 plus a real 26.70 client join.
 
+## Native smoke predicate and the log4j status noise
+
+Two traps on this pin, both recorded here because they cost a red `build-windows`
+run and a wrong diagnosis:
+
+- **The smoke must not assert a default transport.** Up to 26.60 the Windows
+  smoke waited for `Started Geyser on UDP port` from a default config, which
+  worked because `transport: raknet` was the default and RakNet logged that line.
+  26.70 defaults to `transport: nethernet` and removed RakNet-only, so the same
+  `.exe` starts normally, logs `Built-in signaling started on ...`, and never
+  prints the RakNet line. The 26.70 job was red on the predicate, not on startup:
+  the process stayed alive and completed its startup banner (`Done (5.355s)!`).
+  Both lanes now run `nethernet-smoke/config.yml` (`transport: both`) and the
+  Windows lane additionally negotiates the Go NetherNet round trip against the
+  shipped `.exe`. When changing the transport default upstream again, update the
+  fixture — not the assertion — and keep `Started Geyser on` (RakNet bound) plus
+  `Built-in signaling started on` (NetherNet up) as the two successes.
+- **`InternalError: Defining hidden classes at runtime is not supported` from
+  `io.netty.util.ResourceLeakDetector.<clinit>` is log4j StatusLogger noise, not
+  a startup failure.** `main`'s first statement is netty's leak-detector
+  class-init, which creates netty's slf4j logger, which starts the log4j
+  `LoggerContext`, whose `WatchManager` loads `WatchEventService` through a
+  runtime lambda that native-image cannot define. log4j catches it and reports it
+  twice (DefaultConfiguration fallback, then `log4j2.xml`) before Geyser's own
+  logging exists. It happens on 26.60 and on Linux images too (GraalVM 21 and 25
+  alike), and the standalone bootstrap is byte-identical between the two pins.
+  `build/apply-overlay.sh` therefore silences `StatusLogger` as the very first
+  statement of `main`; the previous placement (just before
+  `GeyserStandaloneLogger.setupStreams`) was one line too late and let both
+  dumps print on every start.
+
 ## Local build (for development)
 
 Requires Docker. `make build` (or directly):

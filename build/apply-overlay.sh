@@ -97,12 +97,21 @@ once(
 )
 # 4. Native images cannot define the hidden classes Log4j's StatusLogger
 #    ServiceLoader error path tries to synthesize while looking for
-#    WatchEventService implementations. That path is non-fatal but noisy,
-#    so silence Log4j internal status logging before GeyserStandaloneLogger
-#    triggers LogManager initialization. Normal Geyser logs still flow.
+#    WatchEventService implementations. That path is non-fatal, but log4j
+#    reports it twice (DefaultConfiguration fallback, then log4j2.xml) with a
+#    full InternalError stack, and it is the first thing the process prints.
+#    Silence Log4j internal status logging before anything can drag the log4j
+#    core context up. Main's first act is netty's ResourceLeakDetector
+#    class-init (io.netty.leakDetection.level below), which builds netty's
+#    slf4j logger -> log4j LogManager -> LoggerContext + WatchManager, i.e.
+#    exactly the service load that fails. This placement is the whole point:
+#    the earlier "right before GeyserStandaloneLogger.setupStreams" placement
+#    runs one line too late, so every start (Windows and Linux alike) still
+#    printed both InternalError dumps and looked like a fatal crash. Normal
+#    Geyser logs still flow.
 once(
-    r'(\n\s+System\.setProperty\("java\.util\.logging\.manager", "org\.apache\.logging\.log4j\.jul\.LogManager"\);\n)(\s+)GeyserStandaloneLogger\.setupStreams\(\);',
-    r'\1\2org.apache.logging.log4j.status.StatusLogger.getLogger().setLevel(Level.OFF);\n\2GeyserStandaloneLogger.setupStreams();',
+    r'(public static void main\(String\[\] args\) \{\n)',
+    r'\1        org.apache.logging.log4j.status.StatusLogger.getLogger().setLevel(Level.OFF);\n',
 )
 # 5-6. Open useGui + configFilename so the bridge can configure them
 #      without reflection. Anchor on the type+initializer so a rename
