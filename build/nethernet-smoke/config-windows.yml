@@ -4,21 +4,25 @@
 # on purpose, and only where the Windows runner needs it:
 #
 #   - bedrock.address is 0.0.0.0, not `fly-global-services`. The Windows runner
-#     has no 127.0.0.2 alias, and NetherNet's ICE binds the configured address:
-#     Geyser warns on a loopback bind that "every player will time out,
-#     including ones on this machine", and a loopback ICE bind on Windows
-#     gathers no usable candidate pair at all (the go-nethernet join test dies
-#     with "start ICE: context deadline exceeded"). 0.0.0.0 is what upstream
-#     tells operators to use, and it is what a self-hoster's config looks like.
-#   - signaling.advertise-addresses is omitted. That override exists on the
-#     Linux lane to publish the 127.0.0.2 alias; advertising a loopback
-#     candidate on Windows is the same dead end as above.
+#     has no 127.0.0.2 alias, and 0.0.0.0 is what upstream tells operators to
+#     use. NetherNet's ICE binds the configured address, and Geyser warns that a
+#     loopback address "only accepts connections from this machine": the
+#     go-nethernet/pion client gathers no loopback candidate of its own, so a
+#     loopback bind leaves no usable candidate pair at all (that was the 30s
+#     "start ICE: context deadline exceeded" on head f792111).
+#   - signaling.advertise-addresses is omitted. With a wildcard bind that means
+#     "every address ICE gathered on this host", so the signaling answer carries
+#     the runner's own interface addresses and the in-process Go client can
+#     reach the executable over one of them. The Linux lane pins the 127.0.0.2
+#     alias instead, because Fly's UDP edge requires that bind.
 #
 # Everything else (transport: both, webrtc-port 19133, offline Java target,
 # disabled Xbox validation) must stay in step with config.yml. The Windows smoke
-# gates on the RakNet listener + built-in signaling lines and on a real RakNet
-# MOTD round trip; the WebRTC/NetherNet join stays on the Linux lane, which is
-# where a routable bind is available.
+# gates on the RakNet listener + built-in signaling lines, a real RakNet MOTD
+# round trip, and — like the Linux lane — a complete NetherNet (WebRTC)
+# handshake that returns NetworkSettings. That join is the only thing that
+# exercises the Windows-native libdatachannel .dll, which is a different binary
+# from the Linux .so.
 bedrock:
   address: 0.0.0.0
   port: 19132

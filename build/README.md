@@ -238,13 +238,24 @@ run and a wrong diagnosis:
   handshake with `go/cmd/bedrock-probe` against the shipped `.exe`. When the
   transport default changes upstream again, update the fixture — not the
   assertions — and keep those two lines plus the MOTD probe as the successes.
-  The WebRTC/NetherNet join (`build/nethernet-smoke` Go test) stays on the Linux
-  lane: its ICE binds the configured `bedrock.address`, so a loopback bind makes
-  every candidate pair unusable on Windows (`start ICE: context deadline
-  exceeded`, and Geyser itself warns that a loopback address "only accepts
-  connections from this machine"). The Windows fixture therefore binds 0.0.0.0
-  and does not advertise a loopback candidate; its header lists the differences
-  from the Linux fixture, which must stay limited to exactly those two keys.
+  The Windows lane also runs the NetherNet (WebRTC) join from
+  `build/nethernet-smoke` (`GEYSERLITE_NETHERNET_SMOKE_ADDRESS=http://127.0.0.1:19132`)
+  as a gating step, because that is the only path that loads the
+  Windows-native `libdatachannel` `.dll`, and a broken JNI registration there
+  (26.70's `SctpStats.create` signature) never shows up in a startup line — only
+  a live transport reaches it. Getting the join green on Windows is a fixture
+  question, not an artifact one: NetherNet's ICE binds `bedrock.address`, and
+  go-nethernet/pion gathers no loopback candidate of its own, so a loopback bind
+  leaves no usable candidate pair — `start ICE: context deadline exceeded`,
+  which is what the first attempt hit on `f792111`. `config-windows.yml`
+  therefore binds `0.0.0.0` and omits `signaling.advertise-addresses`, so the
+  signaling answer carries every candidate ICE gathered on the runner's own
+  interfaces; that is also upstream's recommended operator shape. No
+  `New-NetFirewallRule` is added for UDP 19133: both ICE agents run on the
+  runner and address the runner's own addresses, which the Windows Filtering
+  Platform classifies as loopback (`FWP_CONDITION_FLAG_IS_LOOPBACK`), so the
+  profile's inbound block rules never see the flow — and a rule scoped to this
+  step would mask exactly the failure class the join exists to catch.
 - **`InternalError: Defining hidden classes at runtime is not supported` from
   `io.netty.util.ResourceLeakDetector.<clinit>` is log4j StatusLogger noise, not
   a startup failure.** `main`'s first statement is netty's leak-detector
