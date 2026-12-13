@@ -53,13 +53,51 @@ Budget to keep a cold run inside the 45-minute job timeout:
 | ubuntu-latest / ubuntu-24.04-arm (4 vCPU, 16 GiB) | Geyser clone + overlay + shadow JAR | ~3 min |
 | same | one native-image artifact | 6–12 min |
 
-Keep `--parallelism` at 2 for both artifacts. Peak analysis memory grows with
-the worker count, and four workers — what `$(nproc)` produces on a 4 vCPU
-runner — exhausted the 14 GB builder heap on both architectures
-(`java.lang.OutOfMemoryError: Java heap space` 351 s into the amd64 build of run
-49161709682 and 228 s into the arm64 rerun), even though a healthy cold build
-peaks at only ~4.7 GB. `-J-Xmx` is a lazily committed ceiling; the worker count
-is the demand. `go/native_image_budget_test.go` pins both.
+Keep `--parallelism` at 2 for both artifacts, and keep `-J-Xmx` at **11g**.
+Both failures that bracket that number were measured on the runner itself:
+
+- `-J-Xmx14g` (13.36 GB, 79.9 % of the runner) is more than the runner can
+  back. Cold `push: main` builds died with `java.lang.OutOfMemoryError: Java
+  heap space` partway through analysis, on both architectures, with 4 *and* 2
+  workers (runs 49161709682, 49169013172) — the kernel could not commit the
+  expansion, while the same tree succeeded on other attempts.
+- `-J-Xmx8g` (7.64 GB, 45.7 %) is less than the analysis wants. Every cold arm64
+  attempt died at 71 s and 161 s, retry included (run 49172862790). Healthy
+  builds report 4.52 GB (arm64 executable) and 5.62 GB (arm64 shared library) of
+  analysis, so demand sits above 7.64 GB and below 13.36 GB.
+
+11g (11.8 GB, 70.6 %) is the band between them: the builder's non-heap
+allocations, the gcc children during linking and the runner's ~2.4 GB of other
+residents still fit under `MemAvailable` (14.4 GiB). Do not raise it past ~70 %
+of the runner's RAM.
+
+The cap alone is not sufficient. With *identical* inputs — the prep stage reports
+the same `197 generated classes, 6 added, 209 updated` on every run — the
+analysis alternates between ~4.5 GB and ~8.4 GB of **live** data. On the second
+path the Serial GC loops in full collections that reclaim nothing
+(`GC(233) Pause Full (Allocation Failure) 8352M->8352M(9244M)` every 3 s for
+100 s, run 49178017957) and the build dies at any cap: 8g, 11g and 14g were all
+measured. The runner's overcommit policy is not the cause either —
+`vm.overcommit_memory=0` on both runner families, so the `CommitLimit` below RAM
+is advisory.
+
+The worker count is not the discriminator either: 4, 2 and 1 worker all produced
+the same death (runs 49161709682, 49172862790, 49179987059), and serialising the
+analysis only doubled the build time. What the failing runs do show is the
+collector giving up *below* the cap: `8524–8536 M` of heap against a `10752 M`
+limit with `7970 M` live, then full collections every 3 s that reclaimed
+nothing. That is the ceiling to design around — the builder does not get the
+memory `-Xmx` promises. Switching the build JVM to G1 was tried and is not
+possible: native-image's launcher pins Serial GC for the builder and refuses to
+start with two collectors selected, so the cap is only a cap on what the
+collector can use.
+
+`go/native_image_budget_test.go` pins the worker count and the heap band, and the
+`Runner memory` workflow step records `MemAvailable` / `CommitLimit` /
+`vm.overcommit_*` before each build so the next failure is attributable instead
+of theoretical. `build/native-image-build.sh` keeps the GC curve in the log
+(`-J-Xlog:gc`) and retries the executable build once, with a `::warning`, so a
+transient failure is visible rather than silent.
 
 ## Soft-fork pattern
 
