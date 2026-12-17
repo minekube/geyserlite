@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.11](https://github.com/minekube/geyserlite/compare/v0.7.10...v0.7.11) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deps:** bump Geyser to 6dfdca1 ([#274](https://github.com/minekube/geyserlite/issues/274)) ([c106091](https://github.com/minekube/geyserlite/commit/c106091d838af955ebda3d104bf31fd44b619ce1))
+
 ## [0.7.10](https://github.com/minekube/geyserlite/compare/v0.7.9...v0.7.10) (2026-12-16)
 
 
