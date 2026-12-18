@@ -85,10 +85,22 @@ tel.schich.libdatachannel.SctpStats.create(IIJJJJJJJJJJJJ)Ltel/schich/libdatacha
 and `NetherNet will not start`, which the image smoke test catches as a missing
 `Built-in signaling started` line.
 
+The 26.71 pin (Geyser `6dfdca1`) moves it again to
+`0.24.6.0-20261211.180842-17`, which adds the callback
+`@JNIAccess void PeerConnectionListener.onSelectedCandidatePairChange(String
+local, String remote)` (opencollab-incubator/libdatachannel-java commit `69b28db`,
+"Expose changes of the selected candidate pair"). The native library resolves it
+the moment ICE selects a candidate pair, so without the entry the image builds
+and then every platform's NetherNet smoke join dies with `java.lang.NoSuchMethodError:
+tel.schich.libdatachannel.PeerConnectionListener.onSelectedCandidatePairChange(Ljava/lang/String;Ljava/lang/String;)V`
+(`publish-manifest` and the four runtime gates never run).
+
 Regenerating the capture needs a live Bedrock client (CI cannot do it), so the
 entry is corrected in place from the two pieces of evidence that identify the
 method unambiguously: the runtime `NoSuchMethodError` descriptor, and the
 declaration in the pinned dependency's source. Every other `libdatachannel`
 entry in the file still matches its declared signature; when the next bump
 moves another factory, expect the same shape of failure and correct only the
-entry the runtime names.
+entry the runtime names. `go/jni_callback_contract_test.go` pins the
+libdatachannel block to the pinned version's callback surface, so the next
+stale entry fails in `lint-test` instead of three native smoke jobs later.
