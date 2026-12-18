@@ -135,23 +135,17 @@ graalvmNative {
                 "-H:+SharedArenaSupport",
                 "-H:+RemoveSaturatedTypeFlows",
                 "-H:-ReportExceptionStackTraces",
-                // Analysis workers. Four workers is what `$(nproc)` produces on
-                // GitHub's 4 vCPU runners, and on both architectures it has
-                // exhausted the 14g builder heap under the same 16 GiB/RAM
-                // ceiling: arm64 here (14.18 GB RSS in a passing run, then a
-                // failing one), and the standalone ELF build on amd64 + arm64
-                // (runs 49161709682 / rerun, "Terminating due to
-                // java.lang.OutOfMemoryError: Java space" 351 s and 228 s into
-                // analysis). Two workers is the documented way to bound
-                // native-image peak memory and is what build/Dockerfile now uses
-                // for the ELF too (ARG NI_PARALLELISM). Do not raise it without
-                // a bigger runner.
+                // Analysis workers. Two, as upstream: serialising them (tested
+                // at one worker) did not stop the OOM — the analysis still held
+                // ~8 GB live — it only doubled the build time (run 49179987059).
                 "--parallelism=2",
-                // Keep this in sync with build/flags.sh. Without an
-                // explicit cap, native-image auto-sized the builder heap
-                // to ~7.6g on GitHub's arm64 runner and OOMed while
-                // compiling the shared library.
-                "-J-Xmx14g",
+                // Keep this cap in sync with build/flags.sh. Note that the
+                // build JVM's heap stalls at ~8.5 GB regardless of the cap
+                // (8524M capacity with a 10752M limit, run 49181400166) and
+                // that switching it to G1 is not possible — native-image pins
+                // Serial GC for the builder.
+                "-J-Xms10g",
+                "-J-Xmx11g",
             )
         }
     }

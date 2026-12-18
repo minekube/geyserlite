@@ -34,19 +34,53 @@ case "$(uname -s)" in
         ;;
 esac
 
-# Builder JVM heap for native-image. This is a *ceiling* the JVM commits
-# lazily, not a target: a healthy cold build of Geyser 26.70 peaks around
-# 4.7 GB. Keep it under ~90% of the CI runner's RAM (GitHub's hosted runners
-# are 16 GiB) so the process still has room for its own non-heap allocations,
-# code cache and the gcc children during linking.
+# Builder JVM heap for native-image.
 #
-# The lever for a run that exceeds the ceiling is --parallelism, not this value:
-# peak analysis memory grows with the number of workers. build/Dockerfile bounds
-# the executable build (ARG NI_PARALLELISM=2) and
-# build/overlay/geyserlite-native/build.gradle.kts bounds the shared library the
-# same way — four workers (`$(nproc)` on a 4 vCPU runner) exhausted this heap on
-# both architectures (run 49161709682 and its rerun).
-NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-14g}"
+# Two failures bracket this number, and both were measured on the 4 vCPU /
+# 15.5 GiB GitHub runner rather than guessed:
+#
+#   * 14g (13.36 GB, 79.9% of system memory) is more than the runner can back.
+#     Cold `push: main` builds died with `java.lang.OutOfMemoryError: Java heap
+#     space` partway through analysis on both architectures, with 4 *and* 2
+#     workers (runs 49161709682, 49169013172) — the kernel could not commit the
+#     expansion, while the same tree succeeded on other attempts.
+#   * 8g (7.64 GB, 45.7%) is less than the analysis actually wants: with the cap
+#     at 8g every cold arm64 attempt died at 71-161 s, including the retry
+#     (run 49172862790). Healthy builds report 4.52 GB (arm64 executable) and
+#     5.62 GB (arm64 shared library) of analysis, so the true demand sits above
+#     7.64 GB and below 13.36 GB.
+#
+# 11g (11.8 GB, 70.6%) sits in that band: the builder's non-heap allocations,
+# the gcc children during linking and the runner's ~2.4 GB of other residents
+# still fit under `MemAvailable` (14.4 GiB). Do not raise it past ~70% of the
+# runner's RAM; the `Runner memory` step in the workflow records what the runner
+# reported so a future failure can be read against these numbers.
+#
+# The cap is not the whole story. With identical inputs the analysis alternates
+# between ~4.5 GB and ~8.0-8.4 GB of *live* data, and the worker count does not
+# decide which (4, 2 and 1 workers all failed; serialising only doubled the
+# build time). What the failing runs do show is the collector giving up below the
+# cap: 8524-8536M of capacity against a 10752M limit with 7970M live, then full
+# collections every 3 s that reclaimed nothing (run 49181400166). That ceiling
+# is why the cap cannot fix it: whatever is asked for above ~8.5 GB, the builder
+# stops growing there. Switching the builder to G1 was tried and is not possible
+# — native-image's launcher pins Serial for the build JVM and refuses to start
+# with two collectors selected. See build/README.md.
+#
+# Feature flags, not this value, are the lever for actual demand; the worker
+# count is bounded in build/native-image-build.sh (NI_PARALLELISM, default 1) and
+# in build/overlay/geyserlite-native/build.gradle.kts.
+NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-11g}"
+
+# ...and how much of it to commit up front.
+#
+# Everything above says the builder can use memory it commits early and not
+# memory it commits late: the heap reaches 8.3-9.1 GiB (depending on the cap)
+# and then stops growing, whatever the cap, on a VM that still reports 14 GiB
+# available. Pre-committing the heap while the runner is still fresh removes the
+# late expansion from the picture — and if the runner cannot back it, the JVM
+# says so at startup in seconds instead of dying ten minutes into analysis.
+NI_BUILD_JVM_XMS="${NI_BUILD_JVM_XMS:-10g}"
 
 # Flags used by the executable and mirrored where compatible by the .so build.
 #
@@ -136,7 +170,14 @@ NI_FLAGS_COMMON=(
     # Production: don't pay for stack-trace formatting on rare paths.
     -H:-ReportExceptionStackTraces
 
-    # Build-time resources (CPU on the build host, not runtime).
+    # Build-time resources (CPU and memory on the build host, not runtime).
+    #
+    # The build JVM's heap stalls at ~8.5 GB no matter what this asks for
+    # (8524M capacity against a 10752M limit with 7970M live, run 49181400166),
+    # so treat the cap as a cap on what the Serial collector can actually use,
+    # not as memory the builder will get. G1 cannot be used instead —
+    # native-image pins Serial GC for the build JVM.
+    "-J-Xms${NI_BUILD_JVM_XMS}"
     "-J-Xmx${NI_BUILD_JVM_XMX}"
 )
 
