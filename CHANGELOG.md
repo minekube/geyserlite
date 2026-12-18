@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.12](https://github.com/minekube/geyserlite/compare/v0.7.11...v0.7.12) (2026-12-18)
+
+
+### Bug Fixes
+
+* **native:** register libdatachannel selected-candidate-pair JNI callback (26.70+26.71) ([55bc6d5](https://github.com/minekube/geyserlite/commit/55bc6d5f0da397a4e4ea3fa16ba4cc39f26bc2e1))
+
 ## [0.7.11](https://github.com/minekube/geyserlite/compare/v0.7.10...v0.7.11) (2026-12-17)
 
 
