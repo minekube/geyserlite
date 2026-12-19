@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.13](https://github.com/minekube/geyserlite/compare/v0.7.12...v0.7.13) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** bump Geyser to 6445847 ([#279](https://github.com/minekube/geyserlite/issues/279)) ([1377100](https://github.com/minekube/geyserlite/commit/137710049034a83f7edbbb8197008f0d8b6565bd))
+
 ## [0.7.12](https://github.com/minekube/geyserlite/compare/v0.7.11...v0.7.12) (2026-12-18)
 
 
