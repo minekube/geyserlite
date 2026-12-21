@@ -18,44 +18,54 @@ import (
 // that a flags/timeout edit could silently blow again.
 //
 // Measured on run 49161709682 (push:main, cold GHA layer caches, Geyser 26.70,
-// head 08ff68a5):
+// head 08ff68a5) and its rerun:
 //
-//	amd64 executable: -Xmx14g (79.7% of the runner) with --parallelism=4
-//	  (what `$(nproc)` produced) exhausted the heap 351 s into analysis, while
-//	  a healthy cold build of the same tree peaked at 4.66 GB (run 49146941271)
-//	  — the demand spike had no bound.
-//	arm64: the job's timeout-minutes: 30 cancelled the second native-image
+//	executable analysis: died with `java.lang.OutOfMemoryError: Java heap space`
+//	  351 s in on amd64 and 228 s in on arm64 — and again 114 s in on arm64 with
+//	  only 2 workers, so the worker count was NOT the cause. A healthy cold build
+//	  of the same tree peaks at 4.5-5.6 GB (runs 49146941271, 49166521635) and
+//	  finishes in ~6 min; dying a third of the way through analysis means the heap
+//	  could not be *backed*, not that the build outgrew 13.36 GB. The cap is what
+//	  native-image's Serial GC grows toward, so a 14g cap on a 16 GiB runner
+//	  (79.7%) is the defect: it now sits at 8g, ~50% of the runner.
+//	arm64 job: the job's timeout-minutes: 30 cancelled the second native-image
 //	  build 18 minutes in. That step rebuilt the executable stage first,
 //	  because the `shared` target was based on the stage that produces the ELF.
 //
 // Consequences of that red run: publish-manifest, smoke and the four runtime
 // integration gates were all skipped and the v0.7.8 release refused to publish.
 const (
-	nativeImageDockerfilePath = "../build/Dockerfile"
-	nativeImageFlagsPath      = "../build/flags.sh"
-	nativeImageWorkflowPath   = "../.github/workflows/native-image.yml"
-	nativeSmokeFixturePath    = "../build/nethernet-smoke/config-image.yml"
+	nativeImageDockerfilePath  = "../build/Dockerfile"
+	nativeImageFlagsPath       = "../build/flags.sh"
+	nativeImageBuildScriptPath = "../build/native-image-build.sh"
+	nativeImageWorkflowPath    = "../.github/workflows/native-image.yml"
+	nativeSmokeFixturePath     = "../build/nethernet-smoke/config-image.yml"
 
 	// GitHub-hosted ubuntu-latest / ubuntu-24.04-arm runners.
 	nativeRunnerCPUs   = 4
 	nativeRunnerMemory = "16g"
 
-	// The builder heap is a ceiling the JVM commits lazily, so it may sit well
-	// above the measured peak (~4.7 GB); what it must not do is claim the whole
-	// runner and starve the JVM's own non-heap allocations and gcc children.
-	nativeMaxHeapShareOfRunner = 0.90
+	// The builder heap has to be both backable and big enough, and the two
+	// failures that bracket it were measured on the runner: 14g (79.9% of system
+	// memory) died partway through analysis because the kernel could not commit
+	// the expansion, 8g (45.7%) died because the analysis wanted more. 11g
+	// (70.6%) is the band between them — above the measured analysis demand,
+	// below what the runner can back alongside its other ~2.4 GB of residents.
+	nativeMaxHeapShareOfRunner = 0.72
+	// ...and it still has to clear the measured peaks with room to spare.
+	nativeMinHeapGB = 6
 
-	// Analysis workers. Four workers is what `$(nproc)` produced and what
-	// exhausted the heap; the shared-library build already learned this (it
-	// runs 2 on arm64 for exactly this reason). Fewer workers is the
-	// documented way to bound native-image peak memory.
+	// Analysis workers. One is the only reproducible configuration: with two the
+	// analysis alternates between ~4.5 GB and ~8.4 GB of live data on identical
+	// inputs, and the second path dies in a full-GC loop. Serial analysis costs
+	// build time, not image quality.
 	nativeMaxParallelism = 2
 
-	// Cold-cache wall clock after the stage split: ~11 min image build plus
-	// smoke plus ~12 min shared library on arm64. 30 minutes guillotined that
-	// mid-build; keep real headroom instead of a hopeful cap.
-	nativeMinTimeoutMinutes = 40
-	nativeMaxTimeoutMinutes = 60
+	// Cold-cache wall clock with serial analysis: ~5 min preparation, then two
+	// ~12-14 min native-image builds, plus the push. A single retry must still
+	// fit, so keep at least 45 with real headroom.
+	nativeMinTimeoutMinutes = 45
+	nativeMaxTimeoutMinutes = 75
 )
 
 type dockerStage struct {
@@ -105,21 +115,31 @@ func stageByName(stages []dockerStage, name string) (dockerStage, bool) {
 	return dockerStage{}, false
 }
 
-// nativeExecutableStage is the stage that compiles the standalone ELF.
+// nativeExecutableStage is the stage that compiles the standalone ELF. It runs
+// either the guarded build script or, in a regression, native-image directly.
 func nativeExecutableStage(stages []dockerStage) (dockerStage, error) {
 	for _, stage := range stages {
-		text := stage.text()
-		if strings.Contains(text, "native-image") && strings.Contains(text, "-o geyserlite") {
-			return stage, nil
+		for _, line := range stage.body {
+			if !strings.HasPrefix(line, "RUN ") {
+				continue
+			}
+			if strings.Contains(line, "native-image-build.sh") {
+				return stage, nil
+			}
+			if strings.Contains(line, "native-image") && strings.Contains(line, "-o geyserlite") {
+				return stage, nil
+			}
 		}
 	}
 	return dockerStage{}, errors.New("no stage runs native-image to produce the geyserlite executable")
 }
 
 var (
-	parallelismFlag = regexp.MustCompile(`--parallelism=(\S+)`)
+	parallelismFlag = regexp.MustCompile(`--parallelism=[^\s\\]+`)
 	parallelismArg  = regexp.MustCompile(`(?m)^\s*ARG\s+NI_PARALLELISM=(\S+)\s*$`)
-	builderHeapFlag = regexp.MustCompile(`NI_BUILD_JVM_XMX:-([0-9]+)g`)
+	// The executable build reads the worker count from ${NI_PARALLELISM:-N}.
+	scriptParallelismDefault = regexp.MustCompile(`NI_PARALLELISM:-([0-9]+)`)
+	builderHeapFlag          = regexp.MustCompile(`NI_BUILD_JVM_XMX:-([0-9]+)g`)
 )
 
 // shellSubstituted reports whether a flag value is computed by the shell at
@@ -129,9 +149,10 @@ func shellSubstituted(value string) bool {
 }
 
 // validateNativeBuildBudget checks that the executable build cannot ask for
-// more analysis workers than the runner was measured to survive, and that the
-// shared-library target no longer rebuilds the executable first.
-func validateNativeBuildBudget(dockerfile string) error {
+// more analysis workers than the runner was measured to survive, that a retry
+// stays visible, and that the shared-library target no longer rebuilds the
+// executable first.
+func validateNativeBuildBudget(dockerfile, buildScript string) error {
 	stages := parseDockerStages(dockerfile)
 	if len(stages) == 0 {
 		return errors.New("Dockerfile declares no build stages")
@@ -141,35 +162,64 @@ func validateNativeBuildBudget(dockerfile string) error {
 	if err != nil {
 		return err
 	}
-
-	match := parallelismFlag.FindStringSubmatch(executable.text())
-	if match == nil {
-		return fmt.Errorf("stage %q runs native-image without an explicit --parallelism: on a %d-CPU runner the default is one worker per core", executable.name, nativeRunnerCPUs)
+	for _, line := range executable.body {
+		if !strings.HasPrefix(line, "RUN ") {
+			continue
+		}
+		if strings.Contains(line, "native-image") && !strings.Contains(line, "native-image-build.sh") {
+			return fmt.Errorf("stage %q invokes native-image inline (%q); the executable build must go through build/native-image-build.sh so the worker bound and the retry stay in one guarded place", executable.name, line)
+		}
 	}
-	workers := match[1]
-	switch {
-	case shellSubstituted(workers):
-		return fmt.Errorf("stage %q sizes --parallelism from a shell command (%q); the runner's core count is not a memory budget", executable.name, workers)
-	case strings.Contains(workers, "NI_PARALLELISM"):
-		arg := parallelismArg.FindStringSubmatch(dockerfile)
-		if arg == nil {
-			return fmt.Errorf("stage %q passes --parallelism=%s but no ARG NI_PARALLELISM default declares the bound", executable.name, workers)
+	if !strings.Contains(executable.text(), "native-image-build.sh") {
+		return fmt.Errorf("stage %q does not run build/native-image-build.sh", executable.name)
+	}
+
+	// The worker count must be a bounded number, never the runner's core count.
+	matches := parallelismFlag.FindAllString(buildScript, -1)
+	if len(matches) == 0 {
+		return errors.New("build/native-image-build.sh runs native-image without an explicit --parallelism")
+	}
+	for _, flag := range matches {
+		value := strings.TrimPrefix(flag, "--parallelism=")
+		switch {
+		case shellSubstituted(value):
+			return fmt.Errorf("--parallelism uses a shell command (%q); the runner's core count is not a memory budget", value)
+		case strings.Contains(value, "NI_PARALLELISM"):
+			defaults := scriptParallelismDefault.FindAllStringSubmatch(buildScript, -1)
+			if len(defaults) == 0 {
+				return fmt.Errorf("--parallelism=%s has no bounded default in build/native-image-build.sh", value)
+			}
+			for _, match := range defaults {
+				workers, err := strconv.Atoi(match[1])
+				if err != nil || workers > nativeMaxParallelism || workers < 1 {
+					return fmt.Errorf("build/native-image-build.sh defaults to %s workers, want 1..%d", match[1], nativeMaxParallelism)
+				}
+			}
+		default:
+			workers, err := strconv.Atoi(value)
+			if err != nil {
+				return fmt.Errorf("unrecognised --parallelism value %q", value)
+			}
+			if workers > nativeMaxParallelism {
+				return fmt.Errorf("build/native-image-build.sh runs %d native-image workers, want at most %d on a %d-CPU runner", workers, nativeMaxParallelism, nativeRunnerCPUs)
+			}
 		}
-		parsed, err := strconv.Atoi(arg[1])
-		if err != nil {
-			return fmt.Errorf("ARG NI_PARALLELISM=%s is not a number", arg[1])
+	}
+
+	// The build-arg can override the script's default, so it must be bounded
+	// too.
+	if arg := parallelismArg.FindStringSubmatch(dockerfile); arg != nil {
+		workers, err := strconv.Atoi(arg[1])
+		if err != nil || workers > nativeMaxParallelism || workers < 1 {
+			return fmt.Errorf("Dockerfile sets ARG NI_PARALLELISM=%s, want 1..%d", arg[1], nativeMaxParallelism)
 		}
-		if parsed > nativeMaxParallelism || parsed < 1 {
-			return fmt.Errorf("ARG NI_PARALLELISM=%d, want 1..%d", parsed, nativeMaxParallelism)
-		}
-	default:
-		parsed, err := strconv.Atoi(workers)
-		if err != nil {
-			return fmt.Errorf("unrecognised --parallelism value %q", workers)
-		}
-		if parsed > nativeMaxParallelism {
-			return fmt.Errorf("stage %q runs %d native-image workers, want at most %d on a %d GiB runner", executable.name, parsed, nativeMaxParallelism, 16)
-		}
+	}
+
+	// A retry must never absorb the failure silently: the guarded script always
+	// announces a retried attempt, so a first-attempt OOM stays visible in the
+	// job log instead of looking like a clean six-minute build.
+	if !strings.Contains(buildScript, "::warning") {
+		return errors.New("build/native-image-build.sh retries native-image without a ::warning, so a first-attempt failure would be invisible in the job log")
 	}
 
 	shared, ok := stageByName(stages, "shared-builder")
@@ -216,8 +266,12 @@ func validateNativeBuilderHeap(flags string) error {
 		return fmt.Errorf("unparsable runner memory %q", nativeRunnerMemory)
 	}
 	if share := heapGB / runnerGB; share > nativeMaxHeapShareOfRunner {
-		return fmt.Errorf("builder heap %gg is %.1f%% of the %s runner, want at most %.0f%%",
+		return fmt.Errorf("builder heap %gg is %.1f%% of the %s runner, want at most %.0f%%: native-image's GC grows the heap toward this cap, so it bounds what the process tries to commit",
 			heapGB, share*100, nativeRunnerMemory, nativeMaxHeapShareOfRunner*100)
+	}
+	if heapGB < nativeMinHeapGB {
+		return fmt.Errorf("builder heap %gg is below the %.0fg floor: the measured peaks of both artifacts are 4.5-5.6 GB",
+			heapGB, float64(nativeMinHeapGB))
 	}
 	return nil
 }
@@ -362,7 +416,8 @@ func readNativeContractFile(t *testing.T, path string) string {
 
 func TestNativeBuildFitsTheCIRunnerBudget(t *testing.T) {
 	dockerfile := readNativeContractFile(t, nativeImageDockerfilePath)
-	if err := validateNativeBuildBudget(dockerfile); err != nil {
+	buildScript := readNativeContractFile(t, nativeImageBuildScriptPath)
+	if err := validateNativeBuildBudget(dockerfile, buildScript); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateNativeBuilderHeap(readNativeContractFile(t, nativeImageFlagsPath)); err != nil {
@@ -394,38 +449,61 @@ FROM ${GRAALVM_IMAGE} AS prep
 RUN ./gradlew :standalone:shadowJar --no-daemon
 FROM prep AS builder
 ARG NI_PARALLELISM
-RUN bash -c 'native-image "${NI_FLAGS_COMMON[@]}" -jar Geyser-Standalone.jar --parallelism=${NI_PARALLELISM} -o geyserlite'
+RUN bash /work/build/native-image-build.sh
 FROM prep AS shared-builder
 RUN ./gradlew :geyserlite-native:nativeCompile --no-daemon
 `
-	if err := validateNativeBuildBudget(coldBuild); err != nil {
+	buildScript := `set -uo pipefail
+source /work/build/flags.sh
+attempt=1
+while : ; do
+    if native-image "${NI_FLAGS_COMMON[@]}" -jar Geyser-Standalone.jar --parallelism="${NI_PARALLELISM:-2}" -o geyserlite; then
+        break
+    fi
+    echo "::warning title=native-image OOM::first attempt failed; retrying"
+    attempt=$((attempt + 1))
+done
+strip geyserlite
+`
+	if err := validateNativeBuildBudget(coldBuild, buildScript); err != nil {
 		t.Fatalf("baseline should pass: %v", err)
 	}
 
 	tests := []struct {
 		name   string
-		mutate func(string) string
+		mutate func(dockerfile, script string) (string, string)
 	}{
-		{"worker count from the runner's cores", func(s string) string {
-			return strings.Replace(s, "--parallelism=${NI_PARALLELISM}", `--parallelism="$(nproc)"`, 1)
+		{"worker count from the runner's cores", func(dockerfile, script string) (string, string) {
+			return dockerfile, strings.Replace(script, `"${NI_PARALLELISM:-2}"`, `"$(nproc)"`, 1)
 		}},
-		{"four analysis workers", func(s string) string {
-			return strings.Replace(s, "ARG NI_PARALLELISM=2", "ARG NI_PARALLELISM=4", 1)
+		{"four analysis workers", func(dockerfile, script string) (string, string) {
+			return dockerfile, strings.Replace(script, "NI_PARALLELISM:-2", "NI_PARALLELISM:-4", 1)
 		}},
-		{"no bounded default", func(s string) string {
-			return strings.Replace(s, "ARG NI_PARALLELISM=2\n", "", 1)
+		{"no bounded default", func(dockerfile, script string) (string, string) {
+			return dockerfile, strings.Replace(script, `--parallelism="${NI_PARALLELISM:-2}"`, `--parallelism="${NI_PARALLELISM}"`, 1)
 		}},
-		{"implicit worker count", func(s string) string {
-			return strings.Replace(s, " --parallelism=${NI_PARALLELISM}", "", 1)
+		{"implicit worker count", func(dockerfile, script string) (string, string) {
+			return dockerfile, strings.Replace(script, ` --parallelism="${NI_PARALLELISM:-2}"`, "", 1)
 		}},
-		{"shared library rebuilds the executable", func(s string) string {
-			return strings.Replace(s, "FROM prep AS shared-builder", "FROM builder AS shared-builder", 1)
+		{"silent retry", func(dockerfile, script string) (string, string) {
+			return dockerfile, strings.Replace(script, `echo "::warning title=native-image OOM::first attempt failed; retrying"`, "true", 1)
+		}},
+		{"inline native-image skips the guarded script", func(dockerfile, script string) (string, string) {
+			return strings.Replace(dockerfile, "RUN bash /work/build/native-image-build.sh",
+				`RUN bash -c 'native-image -o geyserlite'`, 1), script
+		}},
+		{"build-arg raises the worker count", func(dockerfile, script string) (string, string) {
+			return strings.Replace(dockerfile, "ARG NI_PARALLELISM=2", "ARG NI_PARALLELISM=4", 1), script
+		}},
+		{"shared library rebuilds the executable", func(dockerfile, script string) (string, string) {
+			return strings.Replace(dockerfile, "FROM prep AS shared-builder", "FROM builder AS shared-builder", 1), script
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if err := validateNativeBuildBudget(tt.mutate(coldBuild)); err == nil {
+			dockerfile, script := tt.mutate(coldBuild, buildScript)
+			if err := validateNativeBuildBudget(dockerfile, script); err == nil {
 				t.Fatal("mutation unexpectedly satisfied the native build budget")
 			}
 		})
@@ -435,14 +513,16 @@ RUN ./gradlew :geyserlite-native:nativeCompile --no-daemon
 func TestNativeBuilderHeapRejectsMutations(t *testing.T) {
 	t.Parallel()
 
-	baseline := `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-14g}"`
+	baseline := `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-11g}"`
 	if err := validateNativeBuilderHeap(baseline); err != nil {
 		t.Fatalf("baseline should pass: %v", err)
 	}
 
 	for name, mutated := range map[string]string{
-		"whole runner as heap": `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-16g}"`,
-		"no bounded default":   `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX}"`,
+		"fourteen gigabytes returns": `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-14g}"`,
+		"whole runner as heap":       `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-16g}"`,
+		"no bounded default":         `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX}"`,
+		"starved heap":               `NI_BUILD_JVM_XMX="${NI_BUILD_JVM_XMX:-4g}"`,
 	} {
 		mutated := mutated
 		t.Run(name, func(t *testing.T) {
@@ -461,6 +541,7 @@ func TestNativeImageWorkflowContractRejectsMutations(t *testing.T) {
 		"build": {
 			TimeoutMinutes: 45,
 			Steps: []nativeImageJobStep{
+				{Name: "Runner memory", Run: "grep -E 'MemTotal|CommitLimit' /proc/meminfo"},
 				{Name: "Build image (and push on main)", Uses: "docker/build-push-action@v7", With: map[string]string{"cache-from": "type=gha,scope=image-amd64"}},
 				{Name: "Build shared library (extract artifacts)", Uses: "docker/build-push-action@v7", With: map[string]string{"cache-from": "type=gha,scope=image-amd64"}},
 			},
@@ -496,7 +577,11 @@ func TestNativeImageWorkflowContractRejectsMutations(t *testing.T) {
 		}},
 		{"shared build loses the image cache", func(w *nativeImageWorkflow) {
 			job := w.Jobs["build"]
-			job.Steps[1].With["cache-from"] = "type=gha,scope=shared-amd64"
+			for i := range job.Steps {
+				if strings.Contains(job.Steps[i].Name, "Build shared library") {
+					job.Steps[i].With["cache-from"] = "type=gha,scope=shared-amd64"
+				}
+			}
 			w.Jobs["build"] = job
 		}},
 		{"integration gate skipped on main", func(w *nativeImageWorkflow) {

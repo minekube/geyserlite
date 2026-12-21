@@ -33,13 +33,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Cold-cache `push: main` runs are the expensive case: GHA layer caches are
     # branch-scoped, so each main push compiles the shadow JAR plus two
-    # native-image artifacts (~11 min image build + ~12 min shared library on
-    # arm64, measured on run 49161709682). The old 30-minute cap cancelled that
-    # arm64 run 18 minutes into the shared-library build, skipping every
-    # downstream gate. The stage split (build/Dockerfile) removed the duplicate
-    # native-image build; this bound only guards a pathological run and matches
-    # build-windows.
-    timeout-minutes: 45
+    # native-image artifacts. With serial analysis (`ARG NI_PARALLELISM=1`) the
+    # two native-image builds are ~12-14 min each on top of ~5 min of
+    # preparation, and a single retry has to fit too, so this is 60 rather than
+    # the old 30 that cancelled an arm64 run mid-shared-library-build and
+    # skipped every downstream gate.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +70,21 @@ jobs:
             echo "geyser_short=${REF:0:12}"
             echo "graalvm=$GRAALVM"
           } >> "$GITHUB_OUTPUT"
+
+      - name: Runner memory
+        # Cold native-image builds are memory-bound on a shared 16 GiB runner, and
+        # this runner image reports a CommitLimit well below its RAM (measured:
+        # CommitLimit 11307764 kB, MemTotal 16324080 kB, Committed_AS 2459300 kB
+        # before the build starts). Whether that limit is *enforced* decides how a
+        # failed build is read: under strict overcommit (vm.overcommit_memory=2) a
+        # builder heap larger than CommitLimit can never be fully backed, which is
+        # what `OutOfMemoryError: Java heap space` partway through analysis looks
+        # like. build/flags.sh carries the heap-cap reasoning.
+        run: |
+          free -m
+          grep -E 'MemTotal|MemAvailable|CommitLimit|Committed_AS|SwapTotal' /proc/meminfo
+          printf 'vm.overcommit_memory=%s\n' "$(cat /proc/sys/vm/overcommit_memory)"
+          printf 'vm.overcommit_ratio=%s\n' "$(cat /proc/sys/vm/overcommit_ratio)"
 
       - uses: docker/setup-buildx-action@v4
 

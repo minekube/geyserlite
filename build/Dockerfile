@@ -13,15 +13,14 @@ ARG GRAALVM_IMAGE=ghcr.io/graalvm/native-image-community:25-ol9
 
 # Native-image analysis workers for the standalone executable.
 #
-# Both runners this workflow uses (ubuntu-latest, ubuntu-24.04-arm) are
-# 4 vCPU / 16 GiB. This stage used to pass `--parallelism="$(nproc)"` — four
-# workers — alongside `-J-Xmx14g` (79.7% of the runner, from build/flags.sh).
-# On a cold-cache `push: main` (run 49161709682, Geyser 26.70) that pairing
-# exhausted the 13.36 GB heap 351 s into analysis, while a healthy cold build of
-# the *same* tree peaked at 4.66 GB (run 49146941271): nothing bounded the
-# demand spike. The shared-library build already runs two workers on arm64 for
-# the same reason (build/overlay/geyserlite-native/build.gradle.kts), and fewer
-# workers is the documented way to cap native-image peak memory. Keep <= 2.
+# Two, as upstream. Both runners this workflow uses (ubuntu-latest,
+# ubuntu-24.04-arm) are 4 vCPU / 16 GiB, and the cold-build OOM is not the
+# worker count: four, two and one worker all produced it (runs 49161709682,
+# 49172862790, 49179987059), and serialising the analysis only doubled the build
+# time. What the logs do show is where the memory goes — the analysis holds
+# 8.0-8.4 GB of *live* data on the runs that die, against 4.5 GB on the runs that
+# pass, with identical prep output (197 generated classes, 6 added, 209 updated).
+# See build/flags.sh for the collector and heap-cap side of that.
 ARG NI_PARALLELISM=2
 
 # ── Preparation stage ────────────────────────────────────────────────────────
@@ -46,7 +45,7 @@ RUN rpm -e --nodeps glibc-static libstdc++-static 2>/dev/null || true \
     && microdnf clean all
 
 WORKDIR /work
-COPY build/geyser.version build/apply-overlay.sh build/flags.sh build/augment-annotation-reflect-config.py build/mark-reflect-unsafe.py build/validate-geyser-source.py ./build/
+COPY build/geyser.version build/apply-overlay.sh build/flags.sh build/native-image-build.sh build/augment-annotation-reflect-config.py build/mark-reflect-unsafe.py build/validate-geyser-source.py ./build/
 COPY build/overlay/   ./build/overlay/
 COPY build/patches/   ./build/patches/
 COPY build/agent-config/ ./build/agent-config/
@@ -80,12 +79,12 @@ RUN cp /work/build/.work/Geyser/bootstrap/standalone/build/libs/Geyser-Standalon
     && cp -r /tmp/agent-config ./
 
 # Build the standalone executable.
-RUN bash -c 'source /work/build/flags.sh \
-    && native-image "${NI_FLAGS_COMMON[@]}" \
-        -jar Geyser-Standalone.jar \
-        --parallelism=${NI_PARALLELISM} \
-        -o geyserlite \
-    && strip geyserlite'
+#
+# build/native-image-build.sh sources build/flags.sh, runs native-image with the
+# bounded worker count and retries once if the analysis phase dies with
+# OutOfMemoryError — the one failure class observed on cold caches that a fresh
+# attempt clears. See that script and build/flags.sh for the measurements.
+RUN bash /work/build/native-image-build.sh
 
 # ── Shared library ───────────────────────────────────────────────────────────
 # Built from `prep`, NOT from `builder`. While this stage was based on `builder`,
