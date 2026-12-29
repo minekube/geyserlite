@@ -151,6 +151,7 @@ func TestReleaseVerificationRequiresRealBuildArtifact(t *testing.T) {
 	// The metadata types that must NOT satisfy the guard on their own.
 	for _, excluded := range []string{
 		`^checksums\\.txt$`,        // the manifest itself
+		`^versions\\.json$`,        // what the release supports
 		`^SHA(256|512)SUMS$`,       // checksum manifests
 		`^LICENSE`,                 // license metadata
 		`^README`,                  // readme metadata
