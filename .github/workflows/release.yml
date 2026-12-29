@@ -85,6 +85,26 @@ jobs:
           fi
           bash "$script"
 
+      - name: Write versions.json
+        # Gate's managed engine "auto" reads this file of the newest release here
+        # and of Geyserite, and runs GeyserLite only while it supports a newer
+        # Bedrock. Same fields as `geyserite --versions`.
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          geyser=$(tr -d '[:space:]' < build/geyser.version)
+          curl -fsSL --retry 5 -o /tmp/GameProtocol.java \
+            "https://raw.githubusercontent.com/GeyserMC/Geyser/${geyser}/core/src/main/java/org/geysermc/geyser/network/bedrock/GameProtocol.java"
+          # In ascending order: register(Bedrock_v2259.CODEC, "26.70", "26.71");
+          newest=$(grep -E '^ *register\(Bedrock_v[0-9]+' /tmp/GameProtocol.java | tail -n1)
+          jq -Rce --arg version "${RELEASE_TAG#v}" --arg geyser "$geyser" '
+            { version: $version,
+              geyser: $geyser,
+              bedrockProtocol: (capture("Bedrock_v(?<protocol>[0-9]+)").protocol | tonumber),
+              bedrockVersion: ([scan("\"([0-9.]+)\"")[0]] | last // "") }
+          ' <<<"$newest" | tee artifacts/versions.json
+
       - name: Generate checksums.txt
         # The auto-download path in go/ and rust/ resolves asset SHAs
         # against this file at <download-base>/<tag>/checksums.txt.
@@ -156,7 +176,7 @@ jobs:
           BUILD_FILTER='[.assets[]
             | select(.state == "uploaded")
             | select(.name | test(
-                "^checksums\\.txt$|^SHA(256|512)SUMS$|^LICENSE|^README|\\.sig$|\\.sigstore\\.json$|\\.attest\\.spdx\\.json$|\\.spdx\\.json$|\\.asc$|\\.pem$|\\.sha256$|\\.h$|\\.hpp$|\\.md$|\\.txt$"
+                "^checksums\\.txt$|^versions\\.json$|^SHA(256|512)SUMS$|^LICENSE|^README|\\.sig$|\\.sigstore\\.json$|\\.attest\\.spdx\\.json$|\\.spdx\\.json$|\\.asc$|\\.pem$|\\.sha256$|\\.h$|\\.hpp$|\\.md$|\\.txt$"
               ) | not)
             | select(.size > 0)]'
 
@@ -300,7 +320,7 @@ jobs:
           BUILD_FILTER='[.assets[]
             | select(.state == "uploaded")
             | select(.name | test(
-                "^checksums\\.txt$|^SHA(256|512)SUMS$|^LICENSE|^README|"
+                "^checksums\\.txt$|^versions\\.json$|^SHA(256|512)SUMS$|^LICENSE|^README|"
                 + "\\.sig$|\\.sigstore\\.json$|\\.attest\\.spdx\\.json$|"
                 + "\\.spdx\\.json$|\\.asc$|\\.pem$|\\.sha256$|"
                 + "\\.h$|\\.hpp$|\\.md$|\\.txt$"
