@@ -1,5 +1,14 @@
 <!-- markdownlint-disable MD041 -->
 
+> [!IMPORTANT]
+> **geyserlite is retired. [Geyserite](https://github.com/minekube/geyserite) takes its place.**
+> It is the same Geyser, ported to Rust: no Java heap, a fraction of the memory, and it also runs on
+> Alpine Linux and macOS and as a plugin for Paper, Velocity and Fabric. geyserlite gets no new
+> features and no fixes anymore. Its releases stay online, so what runs today keeps running.
+>
+> **[How to switch](https://connect.minekube.com/geyserite/from-geyserlite)** - with
+> [Gate](https://gate.minekube.com/guide/bedrock) 0.87.0 or newer there is nothing to do.
+
 <div align="center">
 
 # geyserlite
