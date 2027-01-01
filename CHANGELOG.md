@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.16](https://github.com/minekube/geyserlite/compare/v0.7.15...v0.7.16) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update language deps ([#292](https://github.com/minekube/geyserlite/issues/292)) ([c8a1d97](https://github.com/minekube/geyserlite/commit/c8a1d97ba0fbcdf4c1892ec132fa8ec1357a8f3b))
+
 ## [0.7.15](https://github.com/minekube/geyserlite/compare/v0.7.14...v0.7.15) (2026-12-21)
 
 
