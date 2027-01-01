@@ -2,7 +2,7 @@ module go.minekube.com/geyserlite
 
 go 1.26
 
-require github.com/ebitengine/purego v0.11.1
+require github.com/ebitengine/purego v0.11.3
 
 require gopkg.in/yaml.v3 v3.0.1
 
